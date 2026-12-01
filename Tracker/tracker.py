@@ -48,6 +48,7 @@ REALSENSE_TIMEOUT_MS = 1000
 DEPTH_RANGE = (0.15, 3.0)
 DEPTH_WINDOW = 4
 DEPTH_MIN_SAMPLES = 6
+DEPTH_PERCENTILE = 30
 INDEX_TIP = 8
 DEPTH_LANDMARKS = (5, 6, 7, 8, 9)
 
@@ -413,7 +414,7 @@ def sample_depth(depth, lm):
     y = min(max(int(lm.y * h), 0), h - 1)
     window = depth[max(y - DEPTH_WINDOW, 0):y + DEPTH_WINDOW + 1, max(x - DEPTH_WINDOW, 0):x + DEPTH_WINDOW + 1]
     valid = window[(window > DEPTH_RANGE[0]) & (window < DEPTH_RANGE[1])]
-    return float(np.median(valid)) if valid.size >= DEPTH_MIN_SAMPLES else 0.0
+    return float(np.percentile(valid, DEPTH_PERCENTILE)) if valid.size >= DEPTH_MIN_SAMPLES else 0.0
 
 
 def hand_depth(lms, depth):

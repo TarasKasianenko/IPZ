@@ -88,6 +88,15 @@ namespace IPZ.Tracking
             }
         }
 
+        public long PacketTime
+        {
+            get
+            {
+                lock (sync)
+                    return latest?.t ?? -1;
+            }
+        }
+
         public bool TryGetDepth(int hand, out float metres)
         {
             metres = 0f;

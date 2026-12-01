@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using IPZ.Tracking;
 using UnityEngine;
 
@@ -28,15 +29,18 @@ namespace IPZ.Lobby
         float pressTravelMetres = 0.08f;
         [SerializeField, Tooltip("Without depth data: the share of the hand's distance to push, judged by its size in the image.")]
         float pressTravelShare = 0.14f;
-        [SerializeField] float depthSmoothing = 14f;
-        [SerializeField, Tooltip("Seconds for the resting distance to settle when the hand stays closer.")]
-        float restFollowSeconds = 2.5f;
-        [SerializeField, Tooltip("Fingertip speed, in camera frames per second, at which the hand counts as aiming rather than pushing.")]
-        float aimSpeed = 0.45f;
-        [SerializeField, Tooltip("Seconds for the resting distance to follow the hand while it is aiming.")]
-        float aimFollowSeconds = 0.12f;
-        [SerializeField, Tooltip("Seconds for the resting distance to follow the hand moving away.")]
-        float restRiseSeconds = 0.25f;
+        [SerializeField, Tooltip("A push is measured from the farthest point the hand reached within this many seconds.")]
+        float pushWindowSeconds = 0.9f;
+        [SerializeField, Tooltip("A push that has not gone all the way down after this many seconds is dropped as drift.")]
+        float pushTimeoutSeconds = 1.5f;
+        [SerializeField, Range(0f, 1f), Tooltip("Press depth from which the start of the push is held fixed.")]
+        float engageAt = 0.3f;
+        [SerializeField, Tooltip("Sideways movement, as a share of the hand's distance, always allowed during a push.")]
+        float sidewaysAllowance = 0.04f;
+        [SerializeField, Tooltip("Extra sideways movement allowed per unit of forward push; anything more counts as aiming.")]
+        float sidewaysPerPush = 0.6f;
+        [SerializeField, Tooltip("Width and height of the camera view at one metre, in metres.")]
+        Vector2 viewAtOneMetre = new Vector2(1.37f, 0.77f);
         [SerializeField, Tooltip("A depth reading that jumps further than this, in metres, is treated as a glitch until it persists.")]
         float depthJumpMetres = 0.25f;
         [SerializeField] float depthJumpSeconds = 0.3f;
@@ -45,15 +49,25 @@ namespace IPZ.Lobby
         [SerializeField, Range(0f, 1f)] float pressAt = 0.97f;
         [SerializeField, Range(0f, 1f)] float releaseAt = 0.45f;
 
+        struct Sample
+        {
+            public float Time, Distance;
+            public Vector2 Tip;
+        }
+
         readonly Vector3[] points = new Vector3[HandTrackingReceiver.LandmarkCount];
+        readonly List<Sample> history = new List<Sample>();
+        readonly float[] recent = new float[5];
+        readonly float[] sorted = new float[5];
         HandTrackingReceiver receiver;
         float lastSeenAt = float.NegativeInfinity;
         float lastMetricAt = float.NegativeInfinity;
-        float distance, rest, aimSpeedNow;
-        Vector2 lastTip;
+        float distance;
         float jumpSince = float.NegativeInfinity;
-        bool hasPosition, hasDistance;
-        int activeHand, distanceHand = -1;
+        bool hasPosition, hasDistance, engaged;
+        int activeHand, distanceHand = -1, recentCount;
+        long lastPacket = -1;
+        Sample anchor;
 
         /// Pointer position, 0..1 on both axes, with the origin at the bottom left.
         public Vector2 Position { get; private set; }
@@ -78,8 +92,12 @@ namespace IPZ.Lobby
             if (TryReadFirstHand())
             {
                 lastSeenAt = Time.unscaledTime;
-                UpdateAimSpeed();
-                UpdateDepth();
+                long packet = receiver.PacketTime;
+                if (packet != lastPacket)
+                {
+                    lastPacket = packet;
+                    UpdateDepth();
+                }
                 UpdatePosition();
                 IsVisible = true;
             }
@@ -117,15 +135,6 @@ namespace IPZ.Lobby
             hasPosition = true;
         }
 
-        void UpdateAimSpeed()
-        {
-            var tip = new Vector2(points[IndexTip].x, points[IndexTip].y);
-            float dt = Time.unscaledDeltaTime;
-            float speed = hasPosition && dt > 0f ? Vector2.Distance(tip, lastTip) / dt : 0f;
-            aimSpeedNow = Mathf.Lerp(aimSpeedNow, speed, 1f - Mathf.Exp(-12f * dt));
-            lastTip = tip;
-        }
-
         void UpdateDepth()
         {
             float now = Time.unscaledTime;
@@ -142,6 +151,9 @@ namespace IPZ.Lobby
                 raw = 1f / size;
             }
 
+            if (!hasDistance || metric != UsesDepthCamera || distanceHand != activeHand)
+                recentCount = 0;
+            raw = Median(raw);
             bool jumped = metric && hasDistance && UsesDepthCamera && Mathf.Abs(raw - distance) > depthJumpMetres;
             if (!jumped)
                 jumpSince = float.NegativeInfinity;
@@ -150,32 +162,86 @@ namespace IPZ.Lobby
             if (jumped && now - jumpSince < depthJumpSeconds)
                 return;
 
+            var sample = new Sample { Time = now, Distance = raw, Tip = new Vector2(points[IndexTip].x, points[IndexTip].y) };
             if (!hasDistance || jumped || metric != UsesDepthCamera || distanceHand != activeHand)
             {
                 UsesDepthCamera = metric;
                 distanceHand = activeHand;
-                distance = rest = raw;
                 hasDistance = true;
-                PressDepth = 0f;
-                IsPressing = false;
+                distance = raw;
+                StartOver(sample);
                 return;
             }
 
-            float dt = Time.unscaledDeltaTime;
-            distance = Mathf.Lerp(distance, raw, 1f - Mathf.Exp(-depthSmoothing * dt));
-            float aiming = Mathf.InverseLerp(aimSpeed * 0.5f, aimSpeed, aimSpeedNow);
-            float settle = distance > rest ? restRiseSeconds : Mathf.Lerp(restFollowSeconds, aimFollowSeconds, aiming);
-            rest = Mathf.Lerp(rest, distance, 1f - Mathf.Exp(-dt / settle));
+            distance = Mathf.Lerp(distance, raw, 0.5f);
+            sample.Distance = distance;
+            history.Add(sample);
+            if (!engaged)
+                FindAnchor(now);
 
-            float travel = metric ? pressTravelMetres : pressTravelShare * rest;
-            PressDepth = Mathf.Clamp01((rest - distance) / travel);
+            float push = (anchor.Distance - distance) / anchor.Distance;
+            var moved = sample.Tip - anchor.Tip;
+            float sideways = new Vector2(moved.x * viewAtOneMetre.x, moved.y * viewAtOneMetre.y).magnitude;
+            float travel = metric ? pressTravelMetres / anchor.Distance : pressTravelShare;
+
+            bool aiming = sideways > sidewaysAllowance + sidewaysPerPush * Mathf.Max(0f, push);
+            bool drifting = engaged && !IsPressing && now - anchor.Time > pushTimeoutSeconds;
+            if (aiming || drifting)
+            {
+                StartOver(sample);
+                return;
+            }
+
+            PressDepth = Mathf.Clamp01(push / travel);
             IsPressing = PressDepth >= (IsPressing ? releaseAt : pressAt);
+            if (!engaged && PressDepth >= engageAt)
+                engaged = true;
+            else if (engaged && !IsPressing && PressDepth < engageAt * 0.3f)
+                engaged = false;
+        }
+
+        void FindAnchor(float now)
+        {
+            int stale = 0;
+            while (stale < history.Count - 1 && now - history[stale].Time > pushWindowSeconds)
+                stale++;
+            if (stale > 0)
+                history.RemoveRange(0, stale);
+            anchor = history[0];
+            foreach (var h in history)
+                if (h.Distance > anchor.Distance)
+                    anchor = h;
+        }
+
+        void StartOver(Sample sample)
+        {
+            history.Clear();
+            history.Add(sample);
+            anchor = sample;
+            engaged = false;
+            PressDepth = 0f;
+            IsPressing = false;
+        }
+
+        float Median(float value)
+        {
+            if (recentCount < recent.Length)
+                recentCount++;
+            for (int i = recent.Length - 1; i > 0; i--)
+                recent[i] = recent[i - 1];
+            recent[0] = value;
+            System.Array.Copy(recent, sorted, recentCount);
+            System.Array.Sort(sorted, 0, recentCount);
+            return sorted[recentCount / 2];
         }
 
         void ResetDepth()
         {
             hasDistance = false;
             distanceHand = -1;
+            recentCount = 0;
+            history.Clear();
+            engaged = false;
             PressDepth = 0f;
             IsPressing = false;
         }
