@@ -33,6 +33,7 @@ namespace IPZ.Tracking
         public string side;
         public bool present;
         public float[] points;
+        public float depth;
     }
 
     public class HandTrackingReceiver : MonoBehaviour
@@ -83,6 +84,22 @@ namespace IPZ.Tracking
 
                 for (int i = 0; i < LandmarkCount; i++)
                     result[i] = new Vector3(h.points[i * 3], 1f - h.points[i * 3 + 1], h.points[i * 3 + 2]);
+                return true;
+            }
+        }
+
+        public bool TryGetDepth(int hand, out float metres)
+        {
+            metres = 0f;
+            lock (sync)
+            {
+                if (latest?.hands == null || hand < 0 || hand >= latest.hands.Length
+                    || clock.Elapsed.TotalSeconds - latestAt >= staleAfterSeconds)
+                    return false;
+                var h = latest.hands[hand];
+                if (!h.present || h.depth <= 0f)
+                    return false;
+                metres = h.depth;
                 return true;
             }
         }

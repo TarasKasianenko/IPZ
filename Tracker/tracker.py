@@ -45,6 +45,11 @@ OPEN_ATTEMPTS = 5
 REALSENSE_BASE = 100
 REALSENSE_MODES = ((640, 480, 60), (640, 480, 30), (640, 480, 15), (0, 0, 0))
 REALSENSE_TIMEOUT_MS = 1000
+DEPTH_RANGE = (0.15, 3.0)
+DEPTH_WINDOW = 4
+DEPTH_MIN_SAMPLES = 6
+INDEX_TIP = 8
+DEPTH_LANDMARKS = (5, 6, 7, 8, 9)
 
 
 def ensure_model():
@@ -68,19 +73,29 @@ def realsense_serials():
 class RealSenseCapture:
     def __init__(self, serial):
         self.pipeline = None
+        self.align = None
+        self.depth_scale = 0.0
+        self.depth = None
         for width, height, fps in REALSENSE_MODES:
-            config = rs.config()
-            config.enable_device(serial)
-            config.enable_stream(rs.stream.color, width, height, rs.format.bgr8, fps)
-            pipeline = rs.pipeline()
-            try:
-                pipeline.start(config)
-            except RuntimeError:
-                continue
-            self.pipeline = pipeline
-            if fps >= 60:
-                self._keep_frame_rate(pipeline)
-            break
+            for with_depth in (True, False):
+                config = rs.config()
+                config.enable_device(serial)
+                config.enable_stream(rs.stream.color, width, height, rs.format.bgr8, fps)
+                if with_depth:
+                    config.enable_stream(rs.stream.depth, width, height, rs.format.z16, fps)
+                pipeline = rs.pipeline()
+                try:
+                    profile = pipeline.start(config)
+                except RuntimeError:
+                    continue
+                self.pipeline = pipeline
+                if with_depth:
+                    self.align = rs.align(rs.stream.color)
+                    self.depth_scale = profile.get_device().first_depth_sensor().get_depth_scale()
+                if fps >= 60:
+                    self._keep_frame_rate(pipeline)
+                print(f"RealSense {serial}: colour {width}x{height}@{fps}, depth {'on' if with_depth else 'off'}", flush=True)
+                return
 
     @staticmethod
     def _keep_frame_rate(pipeline):
@@ -99,11 +114,15 @@ class RealSenseCapture:
             return False, None
         try:
             ok, frames = self.pipeline.try_wait_for_frames(REALSENSE_TIMEOUT_MS)
+            if ok and self.align is not None:
+                frames = self.align.process(frames)
         except RuntimeError:
             return False, None
         colour = frames.get_color_frame() if ok else None
         if not colour:
             return False, None
+        depth = frames.get_depth_frame() if self.align is not None else None
+        self.depth = np.asanyarray(depth.get_data()).astype(np.float32) * self.depth_scale if depth else None
         return True, np.asanyarray(colour.get_data()).copy()
 
     def release(self):
@@ -156,8 +175,8 @@ def fourcc(cap):
 class Grabber:
     def __init__(self, cap):
         self.cap = cap
-        self.frame = None
-        self.stamp = 0.0
+        self.latest = None
+        self.depth = None
         self.fresh = threading.Event()
         self.running = True
         threading.Thread(target=self._run, daemon=True).start()
@@ -169,7 +188,7 @@ class Grabber:
                 if not ok:
                     time.sleep(0.05)
                     continue
-                self.frame, self.stamp = frame, time.monotonic()
+                self.latest = (frame, getattr(self.cap, "depth", None), time.monotonic())
                 self.fresh.set()
         finally:
             self.cap.release()
@@ -179,9 +198,12 @@ class Grabber:
             if not self.fresh.wait(wait):
                 return None
             self.fresh.clear()
-        if self.frame is None or time.monotonic() - self.stamp > STALE_AFTER:
+        latest = self.latest
+        if latest is None or time.monotonic() - latest[2] > STALE_AFTER:
+            self.depth = None
             return None
-        return self.frame
+        self.depth = latest[1]
+        return latest[0]
 
     def release(self):
         self.running = False
@@ -385,7 +407,23 @@ def assign_separate(results, mirrored):
     return slots
 
 
-def build_packet(slots, timestamp_ms, cameras):
+def sample_depth(depth, lm):
+    h, w = depth.shape[:2]
+    x = min(max(int(lm.x * w), 0), w - 1)
+    y = min(max(int(lm.y * h), 0), h - 1)
+    window = depth[max(y - DEPTH_WINDOW, 0):y + DEPTH_WINDOW + 1, max(x - DEPTH_WINDOW, 0):x + DEPTH_WINDOW + 1]
+    valid = window[(window > DEPTH_RANGE[0]) & (window < DEPTH_RANGE[1])]
+    return float(np.median(valid)) if valid.size >= DEPTH_MIN_SAMPLES else 0.0
+
+
+def hand_depth(lms, depth):
+    if lms is None or depth is None:
+        return 0.0
+    samples = [d for d in (sample_depth(depth, lms[i]) for i in DEPTH_LANDMARKS) if d > 0]
+    return float(np.median(samples)) if samples else 0.0
+
+
+def build_packet(slots, depths, timestamp_ms, cameras):
     hands = []
     for i, lms in enumerate(slots):
         points = []
@@ -397,6 +435,7 @@ def build_packet(slots, timestamp_ms, cameras):
             "side": SIDES[i % HANDS_PER_PLAYER],
             "present": lms is not None,
             "points": points,
+            "depth": round(depths[i], 3),
         })
     return {"t": timestamp_ms, "hands": hands, "cameras": cameras}
 
@@ -414,7 +453,7 @@ def draw_skeleton(frame, lms, color):
 PLAYER_COLORS = [(62, 129, 0), (214, 98, 29)]
 
 
-def draw_hands(frame, slots, players):
+def draw_hands(frame, slots, depths, players):
     for i, lms in enumerate(slots):
         player = i // HANDS_PER_PLAYER
         if lms is None or player not in players:
@@ -422,6 +461,9 @@ def draw_hands(frame, slots, players):
         pts = draw_skeleton(frame, lms, PLAYER_COLORS[player])
         cv2.putText(frame, f"P{player + 1} {SIDES[i % HANDS_PER_PLAYER]}", (pts[0][0], pts[0][1] + 24),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.7, PLAYER_COLORS[player], 2)
+        if depths[i] > 0:
+            cv2.putText(frame, f"{depths[i]:.2f} m", (pts[INDEX_TIP][0] + 10, pts[INDEX_TIP][1] - 10),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
 
 
 def draw_divider(frame):
@@ -487,8 +529,11 @@ def main():
     def read(grabber, wait=0.0):
         frame = grabber.get(wait)
         if frame is None:
-            return None
-        return cv2.flip(frame, 1) if mirrored else frame.copy()
+            return None, None
+        depth = grabber.depth
+        if mirrored:
+            return cv2.flip(frame, 1), None if depth is None else depth[:, ::-1]
+        return frame.copy(), depth
 
     cameras = Cameras(p1, p2)
     cameras.scan()
@@ -510,29 +555,32 @@ def main():
         try:
             while True:
                 cameras.apply_pending()
-                first = read(cameras.p1_cap, wait=1.0)
+                first, first_depth = read(cameras.p1_cap, wait=1.0)
                 if first is None:
                     continue
                 timestamp_ms = int((time.monotonic() - start) * 1000)
                 first_result = first_landmarker.detect_for_video(to_image(first), timestamp_ms)
 
-                second = read(cameras.p2_cap) if cameras.p2_cap is not None else None
+                second, second_depth = read(cameras.p2_cap) if cameras.p2_cap is not None else (None, None)
                 if second is None:
                     slots = assign_shared(first_result, mirrored)
+                    depths = [hand_depth(lms, first_depth) for lms in slots]
                 else:
                     second_result = second_landmarker.detect_for_video(to_image(second), timestamp_ms)
                     slots = assign_separate([first_result, second_result], mirrored)
+                    depths = [hand_depth(lms, first_depth if i // HANDS_PER_PLAYER == 0 else second_depth)
+                              for i, lms in enumerate(slots)]
 
-                packet = build_packet(slots, timestamp_ms, cameras.state())
+                packet = build_packet(slots, depths, timestamp_ms, cameras.state())
                 sock.sendto(json.dumps(packet).encode(), target)
 
                 if second is None:
-                    draw_hands(first, slots, (0, 1))
+                    draw_hands(first, slots, depths, (0, 1))
                     draw_divider(first)
                     combined = first
                 else:
-                    draw_hands(first, slots, (0,))
-                    draw_hands(second, slots, (1,))
+                    draw_hands(first, slots, depths, (0,))
+                    draw_hands(second, slots, depths, (1,))
                     combined = side_by_side(first, second)
 
                 if frame_index % THUMBNAIL_EVERY == 0:

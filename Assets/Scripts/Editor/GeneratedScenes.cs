@@ -12,7 +12,7 @@ namespace IPZ.Style
     [InitializeOnLoad]
     public static class GeneratedScenes
     {
-        const int Version = 9;
+        const int Version = 10;
         const string StampPath = "Library/IPZGeneratedScenes.txt";
 
         static GeneratedScenes()
