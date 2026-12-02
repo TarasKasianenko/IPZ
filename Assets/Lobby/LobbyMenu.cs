@@ -40,6 +40,9 @@ namespace IPZ.Lobby
         [Header("Game")]
         [SerializeField] string gameSceneName = "Game";
         [SerializeField] string mazeSceneName = "Maze";
+        [SerializeField] string ticTacToeSceneName = "TicTacToe";
+        [SerializeField] string slingshotSceneName = "Slingshot";
+        [SerializeField] string shooterSceneName = "Shooter";
         [SerializeField] float mouseOverrideSeconds = 2f;
 
         [Header("Random game")]
@@ -220,6 +223,15 @@ namespace IPZ.Lobby
                 case MenuAction.PlayMaze:
                     Play(mazeSceneName);
                     break;
+                case MenuAction.PlayTicTacToe:
+                    Play(ticTacToeSceneName);
+                    break;
+                case MenuAction.PlaySlingshot:
+                    Play(slingshotSceneName);
+                    break;
+                case MenuAction.PlayShooter:
+                    Play(shooterSceneName);
+                    break;
                 case MenuAction.Players:
                     players = players == 1 ? 2 : 1;
                     PlayerPrefs.SetInt(PlayersKey, players);
@@ -227,16 +239,14 @@ namespace IPZ.Lobby
                     break;
                 case MenuAction.HowToPlay:
                     OpenInfo("Jak grać",
-                        "Gra 1 – Air Hockey: odbijaj krążek do bramki rywala.\n" +
-                        "Wygrywa 7 goli albo prowadzenie po 3 minutach.\n\n" +
-                        "Gra 2 – Labirynt: gracz 1 przechyla planszę\n" +
-                        "góra–dół, gracz 2 lewo–prawo. Doprowadźcie\n" +
-                        "kulkę do zielonej mety, omijajcie dziury.\n\n" +
-                        "Otwarta dłoń: start.  Pięść przez sekundę: pauza.\n" +
-                        "Kciuk w górę: jeszcze raz.\n\n" +
-                        "„Graj” losuje jedną z gier.\n" +
-                        "Menu: wskaż przycisk palcem i pchnij dłoń\n" +
-                        "w stronę kamery, aż przycisk wciśnie się do końca.");
+                        "1 Air Hockey: odbijaj krążek do bramki rywala.\n" +
+                        "2 Labirynt: gracz 1 przechyla planszę góra–dół, gracz 2 lewo–prawo.\n" +
+                        "3 Kółko i krzyżyk: złap figurę szczypnięciem i połóż na wolnym polu.\n" +
+                        "4 Proca: złap pocisk szczypnięciem, odciągnij dłoń i rozłącz palce.\n" +
+                        "5 Kosmos: dłoń w bok steruje statkiem, strzały są automatyczne;\n" +
+                        "   pięść to tarcza, szczypnięcie to super atak.\n\n" +
+                        "Otwarta dłoń: start.  Kciuk w górę: jeszcze raz.  Pięść: pauza / menu.\n" +
+                        "Menu: wskaż przycisk palcem i pchnij dłoń w stronę kamery.");
                     break;
                 case MenuAction.HandCheck:
                     OpenInfo("Test dłoni", HandCheckText());
@@ -341,6 +351,9 @@ namespace IPZ.Lobby
         {
             MenuAction.Play => gameSceneName,
             MenuAction.PlayMaze => mazeSceneName,
+            MenuAction.PlayTicTacToe => ticTacToeSceneName,
+            MenuAction.PlaySlingshot => slingshotSceneName,
+            MenuAction.PlayShooter => shooterSceneName,
             _ => null,
         };
 

@@ -5,7 +5,7 @@ namespace IPZ.Lobby
     public enum MenuAction
     {
         Play, Players, HowToPlay, HandCheck, Sound, Fullscreen, About, Quit, Back,
-        Cameras, CameraP1Prev, CameraP1Next, CameraP2Prev, CameraP2Next, CameraScan, PlayMaze, PlayRandom,
+        Cameras, CameraP1Prev, CameraP1Next, CameraP2Prev, CameraP2Next, CameraScan, PlayMaze, PlayRandom, PlayTicTacToe, PlaySlingshot, PlayShooter,
     }
 
     /// A glossy pill button standing on its own coloured base: the face sinks onto the base as deep as

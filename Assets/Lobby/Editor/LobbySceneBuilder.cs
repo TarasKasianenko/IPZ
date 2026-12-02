@@ -39,11 +39,15 @@ namespace IPZ.Lobby
 
         static readonly (string text, string caption, MenuAction action, Skin skin, float width, float labelSize)[] TopRow =
         {
-            ("Air Hockey", "GRA 1", MenuAction.Play, Blue, 4.7f, 1.05f),
-            ("Graj", "LOSOWA GRA", MenuAction.PlayRandom, Brand, 5.6f, 1.5f),
-            ("Labirynt", "GRA 2", MenuAction.PlayMaze, Green, 4.7f, 1.05f),
+            ("Graj", "LOSOWA GRA", MenuAction.PlayRandom, Brand, 0f, 1.25f),
+            ("Air Hockey", "GRA 1", MenuAction.Play, Blue, 0f, 0.9f),
+            ("Labirynt", "GRA 2", MenuAction.PlayMaze, Green, 0f, 0.9f),
+            ("Kółko i krzyżyk", "GRA 3", MenuAction.PlayTicTacToe, Navy, 0f, 0.72f),
+            ("Proca", "GRA 4", MenuAction.PlaySlingshot, Red, 0f, 0.9f),
+            ("Kosmos", "GRA 5", MenuAction.PlayShooter, Blue, 0f, 0.9f),
         };
-        const float TopRowGap = 0.3f;
+        static readonly float[] GameColumnsX = { -5.27f, 0f, 5.27f };
+        static readonly float[] GameRowsY = { 2.15f, 0.05f };
 
         static readonly (string text, MenuAction action, Skin skin)[] Options =
         {
@@ -58,10 +62,9 @@ namespace IPZ.Lobby
         };
 
         const float SocketMargin = 0.16f;
-        static readonly Vector3 GameSize = new Vector3(7.35f, 2.6f, 0.5f);
-        static readonly Vector3 OptionSize = new Vector3(3.4f, 1.12f, 0.4f);
-        const float GameRowY = 1.3f;
-        static readonly float[] OptionRowsY = { -1.1f, -2.75f };
+        static readonly Vector3 GameSize = new Vector3(5f, 1.85f, 0.45f);
+        static readonly Vector3 OptionSize = new Vector3(3.4f, 1f, 0.4f);
+        static readonly float[] OptionRowsY = { -1.85f, -3.2f };
         static readonly float[] OptionColumnsX = { -5.925f, -1.975f, 1.975f, 5.925f };
 
         static Font font;
@@ -162,16 +165,11 @@ namespace IPZ.Lobby
             console.transform.SetParent(parent, false);
 
             var list = new System.Collections.Generic.List<MenuButton3D>();
-            float rowWidth = -TopRowGap;
-            foreach (var top in TopRow)
-                rowWidth += top.width + TopRowGap;
-            float left = -rowWidth * 0.5f;
-            foreach (var top in TopRow)
+            for (int i = 0; i < TopRow.Length; i++)
             {
-                var size = new Vector3(top.width, GameSize.y, GameSize.z);
-                var button = MakeButton(console.transform, top.text, top.action, top.skin, size, top.labelSize, 0.4f, top.caption);
-                button.transform.localPosition = new Vector3(left + top.width * 0.5f, GameRowY, 0f);
-                left += top.width + TopRowGap;
+                var top = TopRow[i];
+                var button = MakeButton(console.transform, top.text, top.action, top.skin, GameSize, top.labelSize, 0.4f, top.caption);
+                button.transform.localPosition = new Vector3(GameColumnsX[i % GameColumnsX.Length], GameRowsY[i / GameColumnsX.Length], 0f);
                 list.Add(button);
             }
             for (int i = 0; i < Options.Length; i++)

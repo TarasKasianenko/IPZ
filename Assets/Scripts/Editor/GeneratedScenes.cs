@@ -2,6 +2,9 @@ using System.IO;
 using IPZ.AirHockey;
 using IPZ.Lobby;
 using IPZ.Maze;
+using IPZ.Shooter;
+using IPZ.Slingshot;
+using IPZ.TicTacToe;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -12,7 +15,7 @@ namespace IPZ.Style
     [InitializeOnLoad]
     public static class GeneratedScenes
     {
-        const int Version = 10;
+        const int Version = 12;
         const string StampPath = "Library/IPZGeneratedScenes.txt";
 
         static GeneratedScenes()
@@ -41,6 +44,9 @@ namespace IPZ.Style
             var active = SceneManager.GetActiveScene().path;
             GameSceneBuilder.Build();
             MazeSceneBuilder.Build();
+            TicTacToeSceneBuilder.Build();
+            SlingshotSceneBuilder.Build();
+            ShooterSceneBuilder.Build();
             LobbySceneBuilder.Build();
             File.WriteAllText(StampPath, Version.ToString());
             if (!string.IsNullOrEmpty(active) && active != "Assets/Lobby/Lobby.unity" && File.Exists(active))
