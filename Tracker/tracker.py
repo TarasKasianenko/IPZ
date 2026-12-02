@@ -1,6 +1,7 @@
 import argparse
 import glob
 import json
+import math
 import re
 import socket
 import sys
@@ -51,6 +52,11 @@ DEPTH_MIN_SAMPLES = 6
 DEPTH_PERCENTILE = 30
 INDEX_TIP = 8
 DEPTH_LANDMARKS = (5, 6, 7, 8, 9)
+PALM_LANDMARKS = (0, 5, 9, 13, 17)
+TRACK_MEMORY = 0.4
+TRACK_MAX_JUMP = 0.35
+DUPLICATE_DISTANCE = 0.5
+SHARED_MARGIN = 0.08
 
 
 def ensure_model():
@@ -377,34 +383,86 @@ def hand_label(name, mirrored):
     return {"Left": "Right", "Right": "Left"}.get(name, name)
 
 
-def place_hands(slots, player, hands):
-    for lms, label in sorted(hands, key=lambda h: h[0][0].x)[:HANDS_PER_PLAYER]:
-        side = SIDES.index(label) if label in SIDES else 0
-        if slots[player * HANDS_PER_PLAYER + side] is not None:
-            side = 1 - side
-        slots[player * HANDS_PER_PLAYER + side] = lms
+class Hand:
+    def __init__(self, lms, label, score, aspect):
+        self.lms = lms
+        self.label = label
+        self.score = score
+        self.x = sum(lms[i].x for i in PALM_LANDMARKS) / len(PALM_LANDMARKS)
+        y = sum(lms[i].y for i in PALM_LANDMARKS) / len(PALM_LANDMARKS)
+        self.centre = (self.x * aspect, y)
+        self.size = math.hypot((lms[0].x - lms[9].x) * aspect, lms[0].y - lms[9].y)
 
 
-def labelled(result, mirrored):
-    return [(lms, hand_label(cats[0].category_name, mirrored))
-            for lms, cats in zip(result.hand_landmarks, result.handedness)]
+def detected_hands(result, mirrored, aspect):
+    hands = [Hand(lms, hand_label(cats[0].category_name, mirrored), cats[0].score, aspect)
+             for lms, cats in zip(result.hand_landmarks, result.handedness)]
+    kept = []
+    for hand in sorted(hands, key=lambda h: -h.score):
+        if all(math.dist(hand.centre, other.centre) > DUPLICATE_DISTANCE * max(hand.size, other.size) for other in kept):
+            kept.append(hand)
+    return kept
 
 
-def assign_shared(result, mirrored):
-    halves = [[] for _ in range(PLAYERS)]
-    for lms, label in labelled(result, mirrored):
-        halves[min(int(lms[0].x * PLAYERS), PLAYERS - 1)].append((lms, label))
+class SlotTracker:
+    def __init__(self):
+        self.last = [None] * (PLAYERS * HANDS_PER_PLAYER)
+
+    def _recent(self, slot, now):
+        return self.last[slot] is not None and now - self.last[slot][1] <= TRACK_MEMORY
+
+    def assign(self, hands, players_of, home_of, now, slots):
+        allowed = [players_of(hand) for hand in hands]
+        pairs = []
+        for i, hand in enumerate(hands):
+            for slot in range(len(slots)):
+                if slot // HANDS_PER_PLAYER not in allowed[i] or not self._recent(slot, now):
+                    continue
+                distance = math.dist(hand.centre, self.last[slot][0])
+                if distance <= TRACK_MAX_JUMP:
+                    pairs.append((distance, i, slot))
+
+        placed = {}
+        for _, i, slot in sorted(pairs):
+            if i not in placed and slot not in placed.values():
+                placed[i] = slot
+
+        for i in sorted(set(range(len(hands))) - set(placed), key=lambda k: hands[k].x):
+            free = [slot for slot in range(len(slots))
+                    if slot // HANDS_PER_PLAYER in allowed[i] and slot not in placed.values()]
+            if not free:
+                continue
+            placed[i] = min(free, key=lambda slot: (slot // HANDS_PER_PLAYER != home_of(hands[i]),
+                                                    self._recent(slot, now),
+                                                    SIDES[slot % HANDS_PER_PLAYER] != hands[i].label))
+
+        for i, slot in placed.items():
+            slots[slot] = hands[i].lms
+            self.last[slot] = (hands[i].centre, now)
+        return slots
+
+
+def shared_home(hand):
+    return min(int(hand.x * PLAYERS), PLAYERS - 1)
+
+
+def shared_players(hand):
+    if abs(hand.x - 0.5) < SHARED_MARGIN:
+        return set(range(PLAYERS))
+    return {shared_home(hand)}
+
+
+def assign_shared(tracker, result, mirrored, aspect, now):
     slots = [None] * (PLAYERS * HANDS_PER_PLAYER)
-    for player, hands in enumerate(halves):
-        place_hands(slots, player, hands)
-    return slots
+    return tracker.assign(detected_hands(result, mirrored, aspect), shared_players, shared_home, now, slots)
 
 
-def assign_separate(results, mirrored):
+def assign_separate(tracker, results, mirrored, aspects, now):
     slots = [None] * (PLAYERS * HANDS_PER_PLAYER)
-    for player, result in enumerate(results):
+    for player, (result, aspect) in enumerate(zip(results, aspects)):
         if result is not None:
-            place_hands(slots, player, labelled(result, mirrored))
+            tracker.assign(detected_hands(result, mirrored, aspect),
+                           lambda hand, p=player: {p}, lambda hand, p=player: p, now, slots)
     return slots
 
 
@@ -497,6 +555,11 @@ def send_thumbnail(sock, frame, target):
         sock.sendto(jpeg.tobytes(), target)
 
 
+def frame_aspect(frame):
+    h, w = frame.shape[:2]
+    return w / h
+
+
 def to_image(frame):
     return mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
 
@@ -548,6 +611,7 @@ def main():
     threading.Thread(target=listen_for_commands, args=(control, cameras), daemon=True).start()
 
     frame_index = 0
+    tracker = SlotTracker()
     start = time.monotonic()
     print(f"Sending to udp://{args.host}:{args.port}, commands on {args.port + 4}, Ctrl+C to stop", flush=True)
 
@@ -564,11 +628,12 @@ def main():
 
                 second, second_depth = read(cameras.p2_cap) if cameras.p2_cap is not None else (None, None)
                 if second is None:
-                    slots = assign_shared(first_result, mirrored)
+                    slots = assign_shared(tracker, first_result, mirrored, frame_aspect(first), time.monotonic())
                     depths = [hand_depth(lms, first_depth) for lms in slots]
                 else:
                     second_result = second_landmarker.detect_for_video(to_image(second), timestamp_ms)
-                    slots = assign_separate([first_result, second_result], mirrored)
+                    slots = assign_separate(tracker, [first_result, second_result], mirrored,
+                                            [frame_aspect(first), frame_aspect(second)], time.monotonic())
                     depths = [hand_depth(lms, first_depth if i // HANDS_PER_PLAYER == 0 else second_depth)
                               for i, lms in enumerate(slots)]
 
