@@ -55,7 +55,7 @@ DEPTH_LANDMARKS = (5, 6, 7, 8, 9)
 PALM_LANDMARKS = (0, 5, 9, 13, 17)
 TRACK_MEMORY = 0.4
 TRACK_MAX_JUMP = 0.35
-DUPLICATE_DISTANCE = 0.5
+DUPLICATE_DISTANCE = 0.25
 SHARED_MARGIN = 0.08
 
 
@@ -388,10 +388,15 @@ class Hand:
         self.lms = lms
         self.label = label
         self.score = score
+        self.aspect = aspect
         self.x = sum(lms[i].x for i in PALM_LANDMARKS) / len(PALM_LANDMARKS)
         y = sum(lms[i].y for i in PALM_LANDMARKS) / len(PALM_LANDMARKS)
         self.centre = (self.x * aspect, y)
         self.size = math.hypot((lms[0].x - lms[9].x) * aspect, lms[0].y - lms[9].y)
+
+
+def landmark_gap(first, second):
+    return sum(math.hypot((a.x - b.x) * first.aspect, a.y - b.y) for a, b in zip(first.lms, second.lms)) / len(first.lms)
 
 
 def detected_hands(result, mirrored, aspect):
@@ -399,7 +404,7 @@ def detected_hands(result, mirrored, aspect):
              for lms, cats in zip(result.hand_landmarks, result.handedness)]
     kept = []
     for hand in sorted(hands, key=lambda h: -h.score):
-        if all(math.dist(hand.centre, other.centre) > DUPLICATE_DISTANCE * max(hand.size, other.size) for other in kept):
+        if all(landmark_gap(hand, other) > DUPLICATE_DISTANCE * max(hand.size, other.size) for other in kept):
             kept.append(hand)
     return kept
 
@@ -586,7 +591,7 @@ def main():
     def make_landmarker(hands):
         return vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
             base_options=BaseOptions(model_asset_path=model),
-            running_mode=vision.RunningMode.VIDEO,
+            running_mode=vision.RunningMode.IMAGE,
             num_hands=hands,
         ))
 
@@ -624,14 +629,14 @@ def main():
                 if first is None:
                     continue
                 timestamp_ms = int((time.monotonic() - start) * 1000)
-                first_result = first_landmarker.detect_for_video(to_image(first), timestamp_ms)
+                first_result = first_landmarker.detect(to_image(first))
 
                 second, second_depth = read(cameras.p2_cap) if cameras.p2_cap is not None else (None, None)
                 if second is None:
                     slots = assign_shared(tracker, first_result, mirrored, frame_aspect(first), time.monotonic())
                     depths = [hand_depth(lms, first_depth) for lms in slots]
                 else:
-                    second_result = second_landmarker.detect_for_video(to_image(second), timestamp_ms)
+                    second_result = second_landmarker.detect(to_image(second))
                     slots = assign_separate(tracker, [first_result, second_result], mirrored,
                                             [frame_aspect(first), frame_aspect(second)], time.monotonic())
                     depths = [hand_depth(lms, first_depth if i // HANDS_PER_PLAYER == 0 else second_depth)
