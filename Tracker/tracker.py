@@ -416,12 +416,12 @@ class SlotTracker:
     def _recent(self, slot, now):
         return self.last[slot] is not None and now - self.last[slot][1] <= TRACK_MEMORY
 
-    def assign(self, hands, players_of, home_of, now, slots):
+    def assign(self, hands, players_of, home_of, now, slots, keep_any=False):
         allowed = [players_of(hand) for hand in hands]
         pairs = []
         for i, hand in enumerate(hands):
             for slot in range(len(slots)):
-                if slot // HANDS_PER_PLAYER not in allowed[i] or not self._recent(slot, now):
+                if (not keep_any and slot // HANDS_PER_PLAYER not in allowed[i]) or not self._recent(slot, now):
                     continue
                 distance = math.dist(hand.centre, self.last[slot][0])
                 if distance <= TRACK_MAX_JUMP:
@@ -459,7 +459,7 @@ def shared_players(hand):
 
 def assign_shared(tracker, result, mirrored, aspect, now):
     slots = [None] * (PLAYERS * HANDS_PER_PLAYER)
-    return tracker.assign(detected_hands(result, mirrored, aspect), shared_players, shared_home, now, slots)
+    return tracker.assign(detected_hands(result, mirrored, aspect), shared_players, shared_home, now, slots, keep_any=True)
 
 
 def assign_separate(tracker, results, mirrored, aspects, now):
