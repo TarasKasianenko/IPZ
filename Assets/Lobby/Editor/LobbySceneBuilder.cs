@@ -31,35 +31,29 @@ namespace IPZ.Lobby
             public Color Accent => Color.Lerp(Left, Right, 0.5f);
         }
 
-        static readonly Skin Blue = new Skin("Blue", 0x2E9BFF, 0x0A5BE8);
-        static readonly Skin Navy = new Skin("Navy", 0x1A36C4, 0x0A1670);
-        static readonly Skin Pink = new Skin("Pink", 0xFF4D8D, 0xE8115E);
-        static readonly Skin Black = new Skin("Black", 0x4A4A4A, 0x0A0A0A);
-        static readonly Skin Green = new Skin("Green", 0x2BC23A, 0x0B8A1C);
-        static readonly Skin Orange = new Skin("Orange", 0xFFB01F, 0xFF7000);
-        static readonly Skin Purple = new Skin("Purple", 0xA040FF, 0x5B1BE6);
-        static readonly Skin Teal = new Skin("Teal", 0x1CC6D6, 0x0A8AA6);
-        static readonly Skin Indigo = new Skin("Indigo", 0x4B4BFF, 0x1414E6);
-        static readonly Skin Red = new Skin("Red", 0xFF8A00, 0xFF2D00);
-        static readonly Skin Magenta = new Skin("Magenta", 0xFF3CAC, 0x8A3FD1);
+        static readonly Skin Blue = new Skin("ZutBlue", 0x4A8BF2, 0x1449B8);
+        static readonly Skin Navy = new Skin("ZutNavy", 0x1858B0, 0x012A5E);
+        static readonly Skin Green = new Skin("ZutGreen", 0x1FAE5E, 0x006430);
+        static readonly Skin Red = new Skin("ZutRed", 0xFF3A3A, 0xB5000C);
+        static readonly Skin Brand = new Skin("ZutBrand", 0x00A04C, 0x1449B8);
 
         static readonly (string text, string caption, MenuAction action, Skin skin, float width, float labelSize)[] TopRow =
         {
             ("Air Hockey", "GRA 1", MenuAction.Play, Blue, 4.7f, 1.05f),
-            ("Graj", "LOSOWA GRA", MenuAction.PlayRandom, Magenta, 5.6f, 1.5f),
+            ("Graj", "LOSOWA GRA", MenuAction.PlayRandom, Brand, 5.6f, 1.5f),
             ("Labirynt", "GRA 2", MenuAction.PlayMaze, Green, 4.7f, 1.05f),
         };
         const float TopRowGap = 0.3f;
 
         static readonly (string text, MenuAction action, Skin skin)[] Options =
         {
-            ("Gracze: 2", MenuAction.Players, Purple),
-            ("Jak grać", MenuAction.HowToPlay, Pink),
-            ("Test dłoni", MenuAction.HandCheck, Teal),
-            ("Kamery", MenuAction.Cameras, Indigo),
+            ("Gracze: 2", MenuAction.Players, Blue),
+            ("Jak grać", MenuAction.HowToPlay, Navy),
+            ("Test dłoni", MenuAction.HandCheck, Green),
+            ("Kamery", MenuAction.Cameras, Navy),
             ("Dźwięk: wł.", MenuAction.Sound, Navy),
-            ("Pełny ekran", MenuAction.Fullscreen, Orange),
-            ("O projekcie", MenuAction.About, Black),
+            ("Pełny ekran", MenuAction.Fullscreen, Blue),
+            ("O projekcie", MenuAction.About, Navy),
             ("Wyjście", MenuAction.Quit, Red),
         };
 
@@ -364,7 +358,7 @@ namespace IPZ.Lobby
             var p2 = BuildCameraColumn(panel.transform, 4.2f, "Gracz 2", ZutColors.Player(1), 5055,
                 MenuAction.CameraP2Prev, MenuAction.CameraP2Next, out var p2Screen, out var p2Label, out var p2Placeholder);
 
-            var scan = MakeButton(panel.transform, "Szukaj kamer", MenuAction.CameraScan, Teal, new Vector3(3.6f, 0.75f, 0.4f), 0.7f);
+            var scan = MakeButton(panel.transform, "Szukaj kamer", MenuAction.CameraScan, Green, new Vector3(3.6f, 0.75f, 0.4f), 0.7f);
             scan.transform.localPosition = new Vector3(0f, -2.85f, -0.42f);
 
             var status = MakeText(panel.transform, "Status", "", 0.8f, new Vector3(0f, 3.3f, -0.2f), Color.white);
