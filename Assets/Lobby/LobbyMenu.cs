@@ -4,8 +4,9 @@ using UnityEngine.SceneManagement;
 
 namespace IPZ.Lobby
 {
-    /// 3D lobby: the buttons sit on a wheel that turns when scrolled. The hand pointer and the mouse
-    /// feed the same press, drag and click logic, and buttons are found by raycasting into the scene.
+    /// 3D-лобі: усі кнопки видно одразу (сітка без прокрутки). Вказівник-рука і миша дають однакові
+    /// натискання, кнопку під курсором шукаємо променем (raycast) у сцену. Натискання — це зведення
+    /// пальців над кнопкою, а клік спрацьовує, коли пальці розводяться над тією самою кнопкою.
     [RequireComponent(typeof(HandPointer), typeof(CameraSettingsPanel))]
     public class LobbyMenu : MonoBehaviour
     {
@@ -20,7 +21,8 @@ namespace IPZ.Lobby
 
         [Header("Scene")]
         [SerializeField] Camera menuCamera;
-        [SerializeField] Transform wheel;
+        [Tooltip("Корінь сітки кнопок; ховається, коли відкрито інформаційну панель або налаштування камер.")]
+        [SerializeField] GameObject menuGrid;
         [SerializeField] MenuButton3D[] items;
         [SerializeField] MenuButton3D backButton;
         [SerializeField] GameObject infoPanel;
@@ -31,23 +33,16 @@ namespace IPZ.Lobby
         [SerializeField] Renderer cursor;
         [SerializeField] float cursorPlaneZ = -2f;
 
-        [Header("Wheel")]
-        [SerializeField] float wheelRadius = 5f;
-        [SerializeField] float degreesPerItem = 15f;
-        [SerializeField] float visibleItems = 2.7f;
-        [SerializeField, Tooltip("Items kept in view on either side of the centre, so the wheel never shows a gap at its ends.")]
-        int scrollMargin = 2;
-
-        [Header("Scrolling")]
-        [SerializeField, Tooltip("Items scrolled by dragging across the full screen height.")]
-        float itemsPerScreen = 6f;
-        [SerializeField] float dragThreshold = 0.03f;
-        [SerializeField] float inertiaDamping = 5f;
-        [SerializeField] float snapSpeed = 10f;
+        [Header("Layout")]
+        [Tooltip("Ширина меню у світових одиницях, яка завжди має поміститися на екрані.")]
+        [SerializeField] float designWidth = 20.8f;
+        [Tooltip("Висота меню у світових одиницях, яка завжди має поміститися на екрані.")]
+        [SerializeField] float designHeight = 11.4f;
 
         [Header("Game")]
         [SerializeField] string gameSceneName = "Game";
         [SerializeField] string mazeSceneName = "Maze";
+        [SerializeField] string slingshotSceneName = "Slingshot";
         [SerializeField] float mouseOverrideSeconds = 2f;
 
         HandPointer hand;
@@ -55,17 +50,15 @@ namespace IPZ.Lobby
         HandTrackingReceiver receiver;
         AttractMode attract;
         MaterialPropertyBlock cursorBlock;
-        float scroll, scrollVelocity, pressScroll, pressY, toastUntil;
+        float toastUntil;
         float mouseActiveUntil = float.NegativeInfinity;
         Vector2 lastMouse;
-        bool wasPressed, isDragging, usingHand, handCheckOpen;
+        bool wasPressed, usingHand, handCheckOpen;
         MenuButton3D pressedButton, hoveredButton;
         int players;
         bool soundOn;
 
         bool IsInfoOpen => infoPanel.activeSelf || cameras.IsOpen;
-        float MinScroll => Mathf.Min(scrollMargin, (items.Length - 1) * 0.5f);
-        float MaxScroll => items.Length - 1 - MinScroll;
 
         void Awake()
         {
@@ -80,7 +73,6 @@ namespace IPZ.Lobby
             soundOn = PlayerPrefs.GetInt(SoundKey, 1) == 1;
             AudioListener.volume = soundOn ? 1f : 0f;
             lastMouse = Input.mousePosition;
-            scroll = MinScroll;
 
             infoPanel.SetActive(false);
             toastText.text = "";
@@ -96,25 +88,36 @@ namespace IPZ.Lobby
             if (attract != null && attract.IsActive)
             {
                 pressedButton = null;
-                isDragging = false;
                 wasPressed = true;
                 return;
             }
 
+            FitCamera();
             ReadPointer(out var viewport, out bool pressed, out bool cursorVisible);
             Physics.SyncTransforms();
             HandlePointer(viewport, pressed);
-            UpdateWheel();
+            if (menuGrid.activeSelf == IsInfoOpen)
+                menuGrid.SetActive(!IsInfoOpen);
             UpdateTexts();
             UpdateCursor(viewport, pressed, cursorVisible);
+        }
+
+        /// Підбирає кут огляду камери так, щоб усе меню (designWidth × designHeight навколо центру)
+        /// поміщалося на екрані за будь-яких пропорцій: 16:9, 16:10, 4:3 тощо.
+        void FitCamera()
+        {
+            float distance = Mathf.Abs(menuCamera.transform.position.z);
+            float verticalForHeight = 2f * Mathf.Atan(designHeight * 0.5f / distance) * Mathf.Rad2Deg;
+            float horizontal = 2f * Mathf.Atan(designWidth * 0.5f / distance) * Mathf.Rad2Deg;
+            float verticalForWidth = Camera.HorizontalToVerticalFieldOfView(horizontal, menuCamera.aspect);
+            menuCamera.fieldOfView = Mathf.Max(verticalForHeight, verticalForWidth);
         }
 
         /// Hand input wins unless the mouse has just been used, so a visible hand never locks out the mouse.
         void ReadPointer(out Vector2 viewport, out bool pressed, out bool cursorVisible)
         {
             Vector2 mouse = Input.mousePosition;
-            float wheelDelta = Input.mouseScrollDelta.y;
-            if (mouse != lastMouse || Input.GetMouseButton(0) || wheelDelta != 0f)
+            if (mouse != lastMouse || Input.GetMouseButton(0))
                 mouseActiveUntil = Time.unscaledTime + mouseOverrideSeconds;
             lastMouse = mouse;
 
@@ -123,7 +126,6 @@ namespace IPZ.Lobby
             {
                 // Switching source mid-gesture must not turn into a click.
                 pressedButton = null;
-                isDragging = false;
                 wasPressed = false;
                 usingHand = useHand;
             }
@@ -131,12 +133,6 @@ namespace IPZ.Lobby
             viewport = useHand ? hand.Position : new Vector2(mouse.x / Screen.width, mouse.y / Screen.height);
             pressed = useHand ? hand.IsPressing : Input.GetMouseButton(0);
             cursorVisible = useHand;
-
-            if (!useHand && !IsInfoOpen && wheelDelta != 0f)
-            {
-                scroll -= Mathf.Sign(wheelDelta);
-                scrollVelocity = 0f;
-            }
         }
 
         void HandlePointer(Vector2 viewport, bool pressed)
@@ -145,29 +141,20 @@ namespace IPZ.Lobby
                 ? FindButton(viewport)
                 : null;
 
+            // Початок натискання запам'ятовує кнопку; клік буде, лише якщо відпустити над нею ж.
             if (pressed && !wasPressed)
-            {
                 pressedButton = hovered;
-                pressY = viewport.y;
-                pressScroll = scroll;
-                scrollVelocity = 0f;
-                isDragging = false;
-            }
-
-            if (pressed && !IsInfoOpen)
-                UpdateDrag(viewport.y);
 
             MenuButton3D clicked = null;
             if (!pressed && wasPressed)
             {
-                if (pressedButton != null && pressedButton == hovered && !isDragging)
+                if (pressedButton != null && pressedButton == hovered)
                     clicked = pressedButton;
                 pressedButton = null;
-                isDragging = false;
             }
             wasPressed = pressed;
 
-            hoveredButton = isDragging ? null : hovered;
+            hoveredButton = hovered;
             foreach (var item in items)
                 item.SetState(item == hoveredButton, item == hoveredButton && item == pressedButton);
             backButton.SetState(backButton == hoveredButton, backButton == hoveredButton && backButton == pressedButton);
@@ -182,60 +169,6 @@ namespace IPZ.Lobby
         {
             var ray = menuCamera.ViewportPointToRay(new Vector3(viewport.x, viewport.y, 0f));
             return Physics.Raycast(ray, out var hit, 100f) ? hit.collider.GetComponentInParent<MenuButton3D>() : null;
-        }
-
-        void UpdateDrag(float viewportY)
-        {
-            float delta = viewportY - pressY;
-            if (!isDragging && Mathf.Abs(delta) > dragThreshold)
-            {
-                isDragging = true;
-                pressedButton = null;
-            }
-            if (!isDragging)
-                return;
-
-            float target = pressScroll + delta * itemsPerScreen;
-            if (Time.unscaledDeltaTime > 0f)
-                scrollVelocity = (target - scroll) / Time.unscaledDeltaTime;
-            scroll = target;
-        }
-
-        void UpdateWheel()
-        {
-            float dt = Time.unscaledDeltaTime;
-            if (!isDragging)
-            {
-                scroll += scrollVelocity * dt;
-                scrollVelocity *= Mathf.Exp(-inertiaDamping * dt);
-                if (Mathf.Abs(scrollVelocity) < 1f)
-                {
-                    scrollVelocity = 0f;
-                    scroll = Mathf.Lerp(scroll, Mathf.Round(scroll), 1f - Mathf.Exp(-snapSpeed * dt));
-                }
-            }
-            scroll = Mathf.Clamp(scroll, MinScroll, MaxScroll);
-
-            wheel.gameObject.SetActive(!IsInfoOpen);
-            for (int i = 0; i < items.Length; i++)
-            {
-                float offset = scroll - i;
-                float angle = offset * degreesPerItem;
-                float radians = angle * Mathf.Deg2Rad;
-                var item = items[i].transform;
-
-                bool visible = Mathf.Abs(offset) < visibleItems;
-                if (item.gameObject.activeSelf != visible)
-                    item.gameObject.SetActive(visible);
-                if (!visible)
-                    continue;
-
-                item.localPosition = new Vector3(0f, wheelRadius * Mathf.Sin(radians), wheelRadius * (1f - Mathf.Cos(radians)));
-                item.localRotation = Quaternion.Euler(angle, 0f, 0f);
-                // Shrink towards the edge so items do not pop in and out of view.
-                float edge = Mathf.Clamp01((visibleItems - Mathf.Abs(offset)) / 0.5f);
-                item.localScale = Vector3.one * Mathf.SmoothStep(0f, 1f, edge);
-            }
         }
 
         void UpdateTexts()
@@ -286,6 +219,9 @@ namespace IPZ.Lobby
                 case MenuAction.PlayMaze:
                     Play(mazeSceneName);
                     break;
+                case MenuAction.PlaySlingshot:
+                    Play(slingshotSceneName);
+                    break;
                 case MenuAction.Players:
                     players = players == 1 ? 2 : 1;
                     PlayerPrefs.SetInt(PlayersKey, players);
@@ -298,6 +234,8 @@ namespace IPZ.Lobby
                         "Gra 2 – Labirynt: gracz 1 przechyla planszę\n" +
                         "góra–dół, gracz 2 lewo–prawo. Doprowadźcie\n" +
                         "kulkę do zielonej mety, omijajcie dziury.\n\n" +
+                        "Gra 3 – Proca: złap pocisk szczypnięciem, odciągnij\n" +
+                        "i puść. Zbij wszystkie cele w fortecy rywala.\n\n" +
                         "Otwarta dłoń: start.  Pięść przez sekundę: pauza.\n" +
                         "Kciuk w górę: jeszcze raz.");
                     break;
@@ -317,7 +255,7 @@ namespace IPZ.Lobby
                 case MenuAction.About:
                     OpenInfo("O projekcie",
                         "Inżynierski projekt zespołowy 1\n" +
-                        "Gry: Air Hockey i Labirynt\n\n" +
+                        "Gry: Air Hockey, Labirynt i Proca\n\n" +
                         "Sterowanie gestami dłoni:\n" +
                         "kamera, MediaPipe Hand Landmarker i Unity.");
                     break;
@@ -326,7 +264,6 @@ namespace IPZ.Lobby
                     break;
                 case MenuAction.Cameras:
                     cameras.Open();
-                    scrollVelocity = 0f;
                     break;
                 case MenuAction.Back:
                     infoPanel.SetActive(false);
@@ -345,8 +282,6 @@ namespace IPZ.Lobby
             infoPanel.SetActive(false);
             cameras.Close();
             handCheckOpen = false;
-            scroll = MinScroll;
-            scrollVelocity = 0f;
             PlayerPrefs.Save();
         }
 
@@ -355,7 +290,6 @@ namespace IPZ.Lobby
             infoTitle.text = title;
             infoBody.text = body;
             infoPanel.SetActive(true);
-            scrollVelocity = 0f;
         }
 
         void Play(string sceneName)

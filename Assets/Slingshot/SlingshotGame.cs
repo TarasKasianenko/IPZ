@@ -1,0 +1,1028 @@
+using System.Collections.Generic;
+using IPZ.AirHockey;
+using IPZ.Tracking;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace IPZ.Slingshot
+{
+    /// Гра «Proca» для двох гравців. Кожен має рогатку й фортецю з трьома цілями.
+    /// Гравці стріляють по черзі фігурами (кулею, кубом, трикутником, зіркою, колесом) по фортеці
+    /// суперника. Щипком (великий + вказівний палець) гравець «бере» снаряд, відводить руку назад,
+    /// натягуючи гумку, і відпускає пальці, щоб вистрілити. Перемагає той, хто першим зіб'є всі
+    /// цілі суперника або зіб'є більше цілей, коли закінчаться постріли.
+    /// Фізика двовимірна (Physics2D), а об'єкти показано об'ємними 3D-мешами.
+    [RequireComponent(typeof(HandTrackingReceiver), typeof(GameAudio))]
+    public class SlingshotGame : MonoBehaviour
+    {
+        // Ключі налаштувань, спільні з лобі (кількість гравців і звук).
+        const string PlayersKey = "ipz.players";
+        const string SoundKey = "ipz.sound";
+        const string LobbyScene = "Lobby";
+
+        // Кадр камери трекера має пропорції 4:3, а координати точок нормовані до 0..1 по кожній осі,
+        // тому зсув по x треба розтягнути, щоб рух руки вліво-вправо і вгору-вниз важив однаково.
+        const float CameraAspect = 4f / 3f;
+
+        // Геометрія поля (у світових одиницях): земля на y = 0, рогатки ближче до центру,
+        // фортеці біля країв екрана, у центрі пагорб, через який доводиться стріляти навісом.
+        // Відстань між рогаткою (±6) і фортецею (±11) більша за максимальний натяг,
+        // тож натягнутий снаряд ніколи не залазить у власну фортецю.
+        const float FortX = 11f;
+        const float KillY = -6f;
+        const float KillX = 26f;
+
+        enum State { Waiting, TurnIntro, Aiming, Flying, Paused, Finished }
+
+        // Які бувають снаряди. Послідовність снарядів у матчі однакова для обох гравців.
+        enum ShapeKind { Ball, Cube, Triangle, Star, Wheel }
+
+        /// Властивості одного виду снаряда.
+        struct ShapeInfo
+        {
+            public ShapeKind Kind;
+            public string Name;         // назва для екрана (польською, як увесь інтерфейс)
+            public string Description;  // коротка підказка, чим снаряд особливий
+            public float Mass;
+            public float Bounce;        // пружність: наскільки сильно відскакує
+            public float Friction;
+            public float Damage;        // множник пошкоджень
+            public float Speed;         // множник швидкості пострілу (важкі летять повільніше)
+        }
+
+        static readonly ShapeInfo[] Shapes =
+        {
+            new ShapeInfo { Kind = ShapeKind.Ball, Name = "Kula", Description = "toczy się po trafieniu", Mass = 2f, Bounce = 0.3f, Friction = 0.4f, Damage = 1f, Speed = 1f },
+            new ShapeInfo { Kind = ShapeKind.Cube, Name = "Kostka", Description = "ciężka, nie toczy się", Mass = 3f, Bounce = 0.05f, Friction = 0.9f, Damage = 1.1f, Speed = 0.95f },
+            new ShapeInfo { Kind = ShapeKind.Triangle, Name = "Trójkąt", Description = "lekki i ostry, mocno tnie", Mass = 1.4f, Bounce = 0.1f, Friction = 0.6f, Damage = 1.7f, Speed = 1.05f },
+            new ShapeInfo { Kind = ShapeKind.Star, Name = "Gwiazda", Description = "sprężysta, odbija się", Mass = 1.8f, Bounce = 0.65f, Friction = 0.3f, Damage = 1.15f, Speed = 1f },
+            new ShapeInfo { Kind = ShapeKind.Wheel, Name = "Koło", Description = "bardzo ciężkie, wolniejsze", Mass = 5f, Bounce = 0.15f, Friction = 0.5f, Damage = 1.2f, Speed = 0.85f },
+        };
+
+        [Header("Scene")]
+        [SerializeField] Camera view;
+        // Точки спокою «кишені» рогатки (звідки вилітає снаряд), по одній на гравця.
+        [SerializeField] Transform[] pouchRests = new Transform[2];
+        // Кінчики двох «рогів» кожної рогатки: 0–1 для гравця 1, 2–3 для гравця 2.
+        [SerializeField] Transform[] prongTips = new Transform[4];
+        // Гумки рогаток (лінія ріг → кишеня → ріг), по одній на гравця.
+        [SerializeField] LineRenderer[] bands = new LineRenderer[2];
+        [SerializeField] TextMesh turnText;
+        [SerializeField] TextMesh shapeText;
+        [SerializeField] TextMesh[] scoreTexts = new TextMesh[2];
+        [SerializeField] TextMesh messageText;
+        [SerializeField] TextMesh detailText;
+        [SerializeField] TextMesh hintText;
+        [SerializeField] GameObject messagePanel;
+
+        [Header("Materials")]
+        [SerializeField] Material woodMaterial;
+        [SerializeField] Material glassMaterial;
+        [SerializeField] Material stoneMaterial;
+        [SerializeField] Material groundMaterial;
+        [SerializeField] Material[] targetMaterials = new Material[2];
+        [SerializeField] Material[] projectileMaterials = new Material[2];
+        [SerializeField] Material[] dotMaterials = new Material[2];
+
+        [Header("Shooting")]
+        [SerializeField, Tooltip("Скільки світових одиниць натягу дає зсув руки на весь кадр камери.")]
+        float pullScale = 8f;
+        [SerializeField] float maxPull = 1.8f;
+        [SerializeField, Tooltip("Коротший натяг вважається скасованим пострілом.")]
+        float minPull = 0.4f;
+        [SerializeField] float maxLaunchSpeed = 16f;
+        [SerializeField] int shotsPerPlayer = 5;
+        [SerializeField] int singlePlayerShots = 7;
+        [SerializeField] float turnSeconds = 25f;
+
+        [Header("Flow")]
+        [SerializeField] float readySeconds = 0.6f;
+        [SerializeField] float commandSeconds = 1f;
+        [SerializeField] float menuSeconds = 3f;
+        [SerializeField] float introSeconds = 1.3f;
+        [SerializeField] float minFlightSeconds = 1.5f;
+        [SerializeField] float maxFlightSeconds = 9f;
+        [SerializeField] float quietSeconds = 0.6f;
+
+        // Уламки, що розлітаються, коли блок ламається. Рухаються вручну, без фізики.
+        class Debris
+        {
+            public Transform Piece;
+            public Vector3 Velocity;
+            public Vector3 Spin;
+            public float Age;
+            public float Life;
+            public Vector3 Scale;
+        }
+
+        readonly List<SlingshotBody> bodies = new List<SlingshotBody>();
+        readonly List<Debris> debris = new List<Debris>();
+        readonly List<Collider2D> groundColliders = new List<Collider2D>();
+        readonly List<Transform> aimDots = new List<Transform>();
+        readonly int[] points = new int[2];
+        readonly int[] targetsLeft = new int[2];
+        readonly int[] shotsTaken = new int[2];
+        readonly bool[] ready = new bool[2];
+
+        HandTrackingReceiver receiver;
+        GameAudio gameAudio;
+        PlayerHand[] hands;
+        Transform world;
+        Transform fortRoot;
+        SlingshotBody projectile;
+        ShapeKind[] sequence;
+        State state, stateBeforePause;
+        int current;
+        int layout;
+        bool singlePlayer;
+        float stateTime, quietTime, lastHitSoundAt;
+        float defaultFixedDelta;
+
+        // Стан натягування рогатки.
+        bool pulling, pullByMouse, needRelease;
+        Vector2 pullAnchor;
+        Vector2 pull;
+        Vector2 pouch;
+        string turnNote = "";
+
+        int ShotLimit => singlePlayer ? singlePlayerShots : shotsPerPlayer;
+
+        void Awake()
+        {
+            receiver = GetComponent<HandTrackingReceiver>();
+            gameAudio = GetComponent<GameAudio>();
+            Application.runInBackground = true;
+            AudioListener.volume = PlayerPrefs.GetInt(SoundKey, 1) == 1 ? 1f : 0f;
+
+            // Дрібніший крок фізики, щоб вежі з блоків стояли стабільно. Старе значення
+            // повертається при виході зі сцени, щоб не вплинути на інші ігри.
+            defaultFixedDelta = Time.fixedDeltaTime;
+            Time.fixedDeltaTime = 1f / 60f;
+            Time.timeScale = 1f;
+
+            // Гравець 1 керує лівими слотами трекера (0–1), гравець 2 правими (2–3).
+            // В одиночному режимі єдиний гравець може використати будь-яку руку.
+            singlePlayer = Mathf.Clamp(PlayerPrefs.GetInt(PlayersKey, 2), 1, 2) == 1;
+            hands = singlePlayer
+                ? new[] { new PlayerHand(1, 0, 3, 2) }
+                : new[] { new PlayerHand(1, 0), new PlayerHand(3, 2) };
+
+            // В одиночному режимі права рогатка не потрібна: стріляє лише гравець 1.
+            if (singlePlayer)
+                pouchRests[1].parent.gameObject.SetActive(false);
+
+            world = new GameObject("World").transform;
+            BuildGround();
+            BuildAimDots();
+            StartMatch();
+            EnterWaiting();
+        }
+
+        void OnDestroy()
+        {
+            Time.fixedDeltaTime = defaultFixedDelta;
+            Time.timeScale = 1f;
+        }
+
+        void Update()
+        {
+            float now = Time.unscaledTime;
+            float dt = Time.unscaledDeltaTime;
+            foreach (var hand in hands)
+                hand.Update(receiver, now);
+
+            if (Input.GetKeyDown(KeyCode.Escape) || WantsMenu())
+            {
+                SceneManager.LoadScene(LobbyScene);
+                return;
+            }
+
+            stateTime += dt;
+            switch (state)
+            {
+                case State.Waiting: UpdateWaiting(); break;
+                case State.TurnIntro: UpdateTurnIntro(); break;
+                case State.Aiming: UpdateAiming(); break;
+                case State.Flying: UpdateFlying(); break;
+                case State.Paused: UpdatePaused(); break;
+                case State.Finished: UpdateFinished(); break;
+            }
+
+            if (state != State.Paused)
+            {
+                CullOutOfBounds();
+                UpdateDebris(Time.deltaTime);
+            }
+            UpdateSlingshots(dt);
+            UpdateView();
+        }
+
+        // ---------- Побудова поля і фортець ----------
+
+        /// Земля й пагорб у центрі. Обидва мають 2D-колайдери; ціль, що їх торкнулася, вважається збитою.
+        void BuildGround()
+        {
+            var ground = new GameObject("Ground");
+            ground.transform.SetParent(world, false);
+            ground.transform.position = new Vector3(0f, -1.5f, 0f);
+            var box = ground.AddComponent<BoxCollider2D>();
+            box.size = new Vector2(80f, 3f);
+            groundColliders.Add(box);
+            // Візуально земля глибока (уздовж Z), тому з камери, що трохи вище, видно її верхню поверхню.
+            var groundView = Visual(ground.transform, PrimitiveType.Cube, groundMaterial);
+            groundView.localScale = new Vector3(80f, 3f, 12f);
+            groundView.localPosition = new Vector3(0f, 0f, 5f);
+
+            var hillOutline = new[] { new Vector2(-2.3f, 0f), new Vector2(2.3f, 0f), new Vector2(0.9f, 2.2f), new Vector2(-0.9f, 2.2f) };
+            var hill = new GameObject("Hill");
+            hill.transform.SetParent(world, false);
+            hill.transform.position = new Vector3(0f, -0.01f, 0f);
+            var hillCollider = hill.AddComponent<PolygonCollider2D>();
+            hillCollider.SetPath(0, hillOutline);
+            groundColliders.Add(hillCollider);
+            MeshVisual(hill.transform, PrismMesh.Extrude(hillOutline, 3f, "Hill"), groundMaterial);
+        }
+
+        /// Пул маленьких кульок, якими під час прицілювання показується траєкторія польоту.
+        void BuildAimDots()
+        {
+            for (int i = 0; i < 14; i++)
+            {
+                var dot = Visual(world, PrimitiveType.Sphere, dotMaterials[0]);
+                dot.name = "Aim Dot";
+                // Кожна наступна точка трохи менша, щоб траєкторія «згасала».
+                dot.localScale = Vector3.one * Mathf.Lerp(0.2f, 0.08f, i / 13f);
+                dot.gameObject.SetActive(false);
+                aimDots.Add(dot);
+            }
+        }
+
+        /// Новий матч: випадковий макет фортець, нова послідовність снарядів, обнулений рахунок.
+        void StartMatch()
+        {
+            ClearMatch();
+            layout = Random.Range(0, SlingshotLevels.Count);
+            fortRoot = new GameObject("Forts").transform;
+            fortRoot.SetParent(world, false);
+
+            // В одиночному режимі стріляє лише гравець 1, тож будується тільки права фортеця.
+            if (!singlePlayer)
+                BuildFort(0);
+            BuildFort(1);
+
+            sequence = new ShapeKind[ShotLimit];
+            for (int i = 0; i < sequence.Length; i++)
+                sequence[i] = Shapes[Random.Range(0, Shapes.Length)].Kind;
+
+            points[0] = points[1] = 0;
+            shotsTaken[0] = shotsTaken[1] = 0;
+            current = 0;
+        }
+
+        void ClearMatch()
+        {
+            foreach (var body in bodies)
+                if (body != null)
+                    Destroy(body.gameObject);
+            bodies.Clear();
+            if (fortRoot != null)
+                Destroy(fortRoot.gameObject);
+            if (projectile != null)
+                Destroy(projectile.gameObject);
+            projectile = null;
+            foreach (var d in debris)
+                if (d.Piece != null)
+                    Destroy(d.Piece.gameObject);
+            debris.Clear();
+        }
+
+        /// Будує фортецю гравця owner. Ліва фортеця (гравця 1) — дзеркальна копія правої.
+        void BuildFort(int owner)
+        {
+            float side = owner == 0 ? -1f : 1f;
+            targetsLeft[owner] = 0;
+            foreach (var piece in SlingshotLevels.Build(layout))
+            {
+                var centre = new Vector2(side * (FortX + piece.Centre.x), piece.Centre.y);
+                if (piece.IsTarget)
+                {
+                    SpawnTarget(owner, centre);
+                    targetsLeft[owner]++;
+                }
+                else
+                {
+                    SpawnBlock(owner, piece.Material, centre, piece.Size);
+                }
+            }
+        }
+
+        void SpawnBlock(int owner, BlockMaterial material, Vector2 centre, Vector2 size)
+        {
+            // Щільність визначає масу, здоров'я — скільки ударів блок витримає.
+            float density, health;
+            Material look;
+            switch (material)
+            {
+                case BlockMaterial.Glass: density = 0.7f; health = 3f; look = glassMaterial; break;
+                case BlockMaterial.Stone: density = 2.5f; health = 30f; look = stoneMaterial; break;
+                default: density = 1f; health = 7f; look = woodMaterial; break;
+            }
+
+            var go = new GameObject($"{material} Block");
+            go.transform.SetParent(fortRoot, false);
+            go.transform.position = centre;
+            var collider = go.AddComponent<BoxCollider2D>();
+            collider.size = size;
+            var rb = SetUpBody(go, size.x * size.y * density, false);
+            var visual = Visual(go.transform, PrimitiveType.Cube, look);
+            visual.localScale = new Vector3(size.x, size.y, 0.9f);
+
+            var body = go.AddComponent<SlingshotBody>();
+            body.Init(this, BodyKind.Block, owner, health, 1f, 1f);
+            bodies.Add(body);
+            rb.Sleep();
+        }
+
+        void SpawnTarget(int owner, Vector2 centre)
+        {
+            var go = new GameObject("Target");
+            go.transform.SetParent(fortRoot, false);
+            go.transform.position = centre;
+            var collider = go.AddComponent<CircleCollider2D>();
+            collider.radius = FortPiece.TargetDiameter * 0.5f;
+            var rb = SetUpBody(go, 0.6f, false);
+            var visual = Visual(go.transform, PrimitiveType.Sphere, targetMaterials[owner]);
+            visual.localScale = Vector3.one * FortPiece.TargetDiameter;
+
+            var body = go.AddComponent<SlingshotBody>();
+            body.Init(this, BodyKind.Target, owner, 1.6f, 1f, 1f);
+            bodies.Add(body);
+            rb.Sleep();
+        }
+
+        /// Створює снаряд у кишені рогатки поточного гравця. Поки гравець цілиться,
+        /// фізика для снаряда вимкнена (simulated = false), і він просто йде за кишенею.
+        void SpawnProjectile()
+        {
+            var info = ShapeOf(sequence[Mathf.Min(shotsTaken[current], sequence.Length - 1)]);
+            var go = new GameObject($"Projectile {info.Name}");
+            go.transform.SetParent(world, false);
+            go.transform.position = pouchRests[current].position;
+            var material = projectileMaterials[current];
+
+            switch (info.Kind)
+            {
+                case ShapeKind.Ball:
+                {
+                    go.AddComponent<CircleCollider2D>().radius = 0.42f;
+                    Visual(go.transform, PrimitiveType.Sphere, material).localScale = Vector3.one * 0.84f;
+                    break;
+                }
+                case ShapeKind.Cube:
+                {
+                    go.AddComponent<BoxCollider2D>().size = Vector2.one * 0.8f;
+                    Visual(go.transform, PrimitiveType.Cube, material).localScale = Vector3.one * 0.8f;
+                    break;
+                }
+                case ShapeKind.Triangle:
+                {
+                    var outline = PrismMesh.Regular(3, 0.58f);
+                    go.AddComponent<PolygonCollider2D>().SetPath(0, outline);
+                    MeshVisual(go.transform, PrismMesh.Extrude(outline, 0.6f, "Triangle"), material);
+                    break;
+                }
+                case ShapeKind.Star:
+                {
+                    var outline = PrismMesh.Star(5, 0.62f, 0.28f);
+                    go.AddComponent<PolygonCollider2D>().SetPath(0, outline);
+                    MeshVisual(go.transform, PrismMesh.Extrude(outline, 0.5f, "Star"), material);
+                    break;
+                }
+                default:
+                {
+                    go.AddComponent<CircleCollider2D>().radius = 0.55f;
+                    // Циліндр Unity стоїть уздовж осі Y, тому повертаємо його «обличчям» до камери.
+                    var wheel = Visual(go.transform, PrimitiveType.Cylinder, material);
+                    wheel.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                    wheel.localScale = new Vector3(1.1f, 0.25f, 1.1f);
+                    break;
+                }
+            }
+
+            // Фізичний матеріал задає пружність і тертя конкретного снаряда.
+            var surface = new PhysicsMaterial2D(info.Name) { bounciness = info.Bounce, friction = info.Friction };
+            foreach (var c in go.GetComponents<Collider2D>())
+                c.sharedMaterial = surface;
+
+            var rb = SetUpBody(go, info.Mass, true);
+            rb.simulated = false;
+            projectile = go.AddComponent<SlingshotBody>();
+            projectile.Init(this, BodyKind.Projectile, current, 1f, info.Damage, 0f);
+        }
+
+        static Rigidbody2D SetUpBody(GameObject go, float mass, bool fast)
+        {
+            var rb = go.AddComponent<Rigidbody2D>();
+            rb.mass = mass;
+            // Інтерполяція згладжує рух між кроками фізики, а безперервне виявлення зіткнень
+            // не дає швидкому снаряду «проскочити» крізь тонку дошку.
+            rb.interpolation = RigidbodyInterpolation2D.Interpolate;
+            rb.collisionDetectionMode = fast ? CollisionDetectionMode2D.Continuous : CollisionDetectionMode2D.Discrete;
+            rb.sleepMode = RigidbodySleepMode2D.StartAsleep;
+            return rb;
+        }
+
+        // Видимий 3D-об'єкт (без власного 3D-колайдера: фізика тут двовимірна).
+        static Transform Visual(Transform parent, PrimitiveType type, Material material)
+        {
+            var go = GameObject.CreatePrimitive(type);
+            Destroy(go.GetComponent<Collider>());
+            go.transform.SetParent(parent, false);
+            var renderer = go.GetComponent<Renderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            return go.transform;
+        }
+
+        static Transform MeshVisual(Transform parent, Mesh mesh, Material material)
+        {
+            var go = new GameObject(mesh.name);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            return go.transform;
+        }
+
+        static ShapeInfo ShapeOf(ShapeKind kind)
+        {
+            foreach (var shape in Shapes)
+                if (shape.Kind == kind)
+                    return shape;
+            return Shapes[0];
+        }
+
+        // ---------- Перебіг гри (стани) ----------
+
+        void SetState(State next)
+        {
+            state = next;
+            stateTime = 0f;
+            // Після зміни стану жест, що вже тримається, не повинен одразу спрацювати вдруге.
+            foreach (var hand in hands)
+                hand.Consume();
+        }
+
+        void EnterWaiting()
+        {
+            ready[0] = ready[1] = false;
+            SetState(State.Waiting);
+        }
+
+        /// Повернення в меню: довго тримати кулак, коли гра чекає або стоїть на паузі.
+        bool WantsMenu()
+        {
+            if (state != State.Waiting && state != State.Paused)
+                return false;
+            foreach (var hand in hands)
+                if (hand.HasHeld(HandGesture.Fist, menuSeconds))
+                    return true;
+            return false;
+        }
+
+        /// Очікування: кожен гравець показує відкриту долоню, щоб підтвердити готовність.
+        /// Пробіл запускає гру без трекера (керування мишею).
+        void UpdateWaiting()
+        {
+            bool allReady = true;
+            for (int i = 0; i < hands.Length; i++)
+            {
+                if (hands[i].IsHolding(HandGesture.OpenPalm, readySeconds))
+                    ready[i] = true;
+                allReady &= ready[i];
+            }
+            if (allReady || Input.GetKeyDown(KeyCode.Space))
+                BeginTurn();
+        }
+
+        /// Початок ходу: короткий банер «Tura: Gracz N» і новий снаряд у рогатці.
+        void BeginTurn()
+        {
+            pulling = false;
+            pull = Vector2.zero;
+            // Кишеня нового гравця стартує зі свого місця, а не з позиції попередньої рогатки.
+            pouch = pouchRests[current].position;
+            SpawnProjectile();
+            SetState(State.TurnIntro);
+        }
+
+        void UpdateTurnIntro()
+        {
+            if (stateTime < introSeconds)
+                return;
+            // Якщо гравець уже тримає пальці зведеними, спершу треба їх розвести,
+            // інакше натяг почнеться випадково.
+            needRelease = HandOf(current).IsPinching;
+            turnNote = "";
+            SetState(State.Aiming);
+        }
+
+        PlayerHand HandOf(int player) => hands[singlePlayer ? 0 : player];
+
+        /// Прицілювання: щипок — узяти снаряд, рух руки — натяг, розведення пальців — постріл.
+        void UpdateAiming()
+        {
+            var hand = HandOf(current);
+            bool pinch = hand.IsPresent && hand.IsPinching;
+            if (!pinch)
+                needRelease = false;
+
+            // Пауза кулаком працює лише тоді, коли гумка не натягнута по-справжньому:
+            // стиснутий кулак трекер іноді бачить як щипок, тому малий натяг не заважає паузі.
+            if ((!pulling || pull.magnitude < minPull) && hand.IsHolding(HandGesture.Fist, commandSeconds))
+            {
+                pulling = false;
+                pull = Vector2.zero;
+                Pause();
+                return;
+            }
+            if (Input.GetKeyDown(KeyCode.P))
+            {
+                Pause();
+                return;
+            }
+
+            if (!pulling)
+            {
+                if (Input.GetMouseButtonDown(0))
+                {
+                    pulling = true;
+                    pullByMouse = true;
+                }
+                else if (pinch && !needRelease)
+                {
+                    pulling = true;
+                    pullByMouse = false;
+                    // Точка, де почався щипок, — «нуль» натягу: далі важить лише зсув руки від неї.
+                    pullAnchor = hand.PinchPoint;
+                }
+            }
+
+            if (pulling)
+            {
+                bool held = pullByMouse ? Input.GetMouseButton(0) : pinch;
+                pull = ClampPull(pullByMouse ? MousePull() : HandPull(hand));
+                if (!held)
+                {
+                    pulling = false;
+                    if (pull.magnitude >= minPull)
+                    {
+                        Launch();
+                        return;
+                    }
+                    pull = Vector2.zero;
+                }
+            }
+
+            // Якщо час ходу вийшов, а гравець навіть не тягне гумку, хід пропускається.
+            if (!pulling && stateTime > turnSeconds)
+            {
+                gameAudio.PlayWhistle();
+                Destroy(projectile.gameObject);
+                projectile = null;
+                shotsTaken[current]++;
+                turnNote = "Czas minął!";
+                EndTurn();
+            }
+        }
+
+        Vector2 HandPull(PlayerHand hand)
+        {
+            var delta = hand.PinchPoint - pullAnchor;
+            return new Vector2(delta.x * CameraAspect, delta.y) * pullScale;
+        }
+
+        // Мишею тягнемо безпосередньо кишеню: натяг — це відстань від кишені до курсора.
+        Vector2 MousePull()
+        {
+            var ray = view.ScreenPointToRay(Input.mousePosition);
+            float distance = -ray.origin.z / ray.direction.z;
+            var point = (Vector2)ray.GetPoint(distance);
+            return point - (Vector2)pouchRests[current].position;
+        }
+
+        /// Обмежує натяг за довжиною і кутом: постріл завжди летить у бік суперника
+        /// (від 15° униз до 85° угору), щоб випадково не вдарити по власній фортеці.
+        Vector2 ClampPull(Vector2 raw)
+        {
+            float length = Mathf.Min(raw.magnitude, maxPull);
+            if (length < 1e-3f)
+                return Vector2.zero;
+            float facing = current == 0 ? 1f : -1f;
+            var launch = -raw.normalized;
+            float angle = Mathf.Atan2(launch.y, launch.x * facing) * Mathf.Rad2Deg;
+            angle = Mathf.Clamp(angle, -15f, 85f) * Mathf.Deg2Rad;
+            var clamped = new Vector2(Mathf.Cos(angle) * facing, Mathf.Sin(angle));
+            return -clamped * length;
+        }
+
+        // Початкова швидкість: протилежна натягу, пропорційна його довжині, з урахуванням снаряда.
+        Vector2 LaunchVelocity()
+        {
+            var info = ShapeOf(sequence[Mathf.Min(shotsTaken[current], sequence.Length - 1)]);
+            return -pull / maxPull * maxLaunchSpeed * info.Speed;
+        }
+
+        void Launch()
+        {
+            var rb = projectile.Body;
+            // Свій снаряд ніколи не руйнує власну фортецю, навіть якщо відскочить назад.
+            var own = projectile.GetComponent<Collider2D>();
+            foreach (var body in bodies)
+                if (body != null && body.Owner == current)
+                    Physics2D.IgnoreCollision(own, body.GetComponent<Collider2D>());
+            rb.simulated = true;
+            rb.WakeUp();
+            rb.linearVelocity = LaunchVelocity();
+            // Трохи обертання робить політ живішим (особливо в куба й зірки).
+            rb.angularVelocity = (current == 0 ? -1f : 1f) * 180f;
+            shotsTaken[current]++;
+            pull = Vector2.zero;
+            quietTime = 0f;
+            gameAudio.PlayMallet(14f);
+            SetState(State.Flying);
+        }
+
+        /// Політ: чекаємо, поки все на полі заспокоїться (або мине максимальний час), і тоді хід завершується.
+        void UpdateFlying()
+        {
+            if (Input.GetKeyDown(KeyCode.P))
+            {
+                Pause();
+                return;
+            }
+
+            quietTime = IsEverythingQuiet() ? quietTime + Time.unscaledDeltaTime : 0f;
+            bool settled = stateTime >= minFlightSeconds && quietTime >= quietSeconds;
+            if (!settled && stateTime < maxFlightSeconds)
+                return;
+
+            if (projectile != null)
+            {
+                SpawnDebris(projectile.transform.position, projectileMaterials[current], 4);
+                Destroy(projectile.gameObject);
+                projectile = null;
+            }
+            EndTurn();
+        }
+
+        bool IsEverythingQuiet()
+        {
+            if (projectile != null && !IsQuiet(projectile.Body))
+                return false;
+            foreach (var body in bodies)
+                if (body != null && !IsQuiet(body.Body))
+                    return false;
+            return true;
+        }
+
+        static bool IsQuiet(Rigidbody2D rb) =>
+            !rb.simulated || rb.IsSleeping() || (rb.linearVelocity.sqrMagnitude < 0.05f && Mathf.Abs(rb.angularVelocity) < 25f);
+
+        /// Кінець ходу: перевіряємо перемогу, інакше хід переходить до іншого гравця.
+        void EndTurn()
+        {
+            if (IsMatchOver())
+            {
+                gameAudio.PlayGoal();
+                SetState(State.Finished);
+                return;
+            }
+            if (!singlePlayer)
+                current = 1 - current;
+            BeginTurn();
+        }
+
+        bool IsMatchOver()
+        {
+            if (singlePlayer)
+                return targetsLeft[1] == 0 || shotsTaken[0] >= ShotLimit;
+            // Підсумок підбивається лише після повного раунду (обидва зробили однаково пострілів),
+            // щоб гравець 2, який стріляє другим, завжди мав шанс відповісти й зрівняти рахунок.
+            if (shotsTaken[0] != shotsTaken[1])
+                return false;
+            // Хтось втратив усі цілі, або в обох скінчилися постріли.
+            return targetsLeft[0] == 0 || targetsLeft[1] == 0 || shotsTaken[0] >= ShotLimit;
+        }
+
+        void Pause()
+        {
+            stateBeforePause = state;
+            Time.timeScale = 0f;
+            SetState(State.Paused);
+        }
+
+        /// Пауза: фізика зупинена (timeScale = 0). Кулак у кадрі тримається далі — вихід у меню,
+        /// великий палець угору — продовжити.
+        void UpdatePaused()
+        {
+            bool resume = Input.GetKeyDown(KeyCode.P);
+            foreach (var hand in hands)
+                resume |= hand.IsHolding(HandGesture.ThumbUp, readySeconds);
+            if (!resume)
+                return;
+            Time.timeScale = 1f;
+            var back = stateBeforePause;
+            SetState(back);
+            if (back == State.Aiming)
+                needRelease = HandOf(current).IsPinching;
+        }
+
+        /// Кінець матчу: великий палець угору — реванш на новій фортеці, кулак — меню.
+        void UpdateFinished()
+        {
+            bool again = Input.GetKeyDown(KeyCode.Space);
+            foreach (var hand in hands)
+            {
+                again |= hand.IsHolding(HandGesture.ThumbUp, readySeconds);
+                if (hand.IsHolding(HandGesture.Fist, commandSeconds))
+                {
+                    SceneManager.LoadScene(LobbyScene);
+                    return;
+                }
+            }
+            if (!again)
+                return;
+            StartMatch();
+            BeginTurn();
+        }
+
+        // ---------- Події від фізичних тіл ----------
+
+        public bool IsGround(Collider2D collider) => groundColliders.Contains(collider);
+
+        /// Звук удару (не частіше ніж раз на 60 мс, щоб не було «тріску» при обвалі вежі).
+        public void OnHit(SlingshotBody body, float damage)
+        {
+            if (Time.unscaledTime - lastHitSoundAt < 0.06f)
+                return;
+            lastHitSoundAt = Time.unscaledTime;
+            gameAudio.PlayWall(damage * 3f);
+        }
+
+        /// Руйнування тіла: уламки, звук, рахунок (для цілей) і видалення зі сцени.
+        public void Break(SlingshotBody body)
+        {
+            if (body == null || body.IsDestroyed)
+                return;
+            body.MarkDestroyed();
+            bodies.Remove(body);
+
+            var look = body.GetComponentInChildren<Renderer>()?.sharedMaterial;
+            SpawnDebris(body.transform.position, look, body.Kind == BodyKind.Target ? 8 : 5);
+
+            if (body.Kind == BodyKind.Target)
+            {
+                targetsLeft[body.Owner] = Mathf.Max(0, targetsLeft[body.Owner] - 1);
+                // Очко отримує суперник власника фортеці (в одиночному режимі — гравець 1).
+                points[singlePlayer ? 0 : 1 - body.Owner]++;
+                gameAudio.PlayGoal();
+            }
+            else
+            {
+                gameAudio.PlayWall(12f);
+            }
+            Destroy(body.gameObject);
+        }
+
+        /// Тіла, що вилетіли за межі поля, прибираються. Ціль, що впала за край, теж зараховується.
+        void CullOutOfBounds()
+        {
+            for (int i = bodies.Count - 1; i >= 0; i--)
+            {
+                var body = bodies[i];
+                if (body == null)
+                {
+                    bodies.RemoveAt(i);
+                    continue;
+                }
+                var p = body.transform.position;
+                if (p.y > KillY && Mathf.Abs(p.x) < KillX)
+                    continue;
+                if (body.Kind == BodyKind.Target)
+                    Break(body);
+                else
+                {
+                    bodies.RemoveAt(i);
+                    Destroy(body.gameObject);
+                }
+            }
+            if (projectile != null && projectile.Body.simulated)
+            {
+                var p = projectile.transform.position;
+                if (p.y < KillY || Mathf.Abs(p.x) > KillX)
+                {
+                    Destroy(projectile.gameObject);
+                    projectile = null;
+                }
+            }
+        }
+
+        // ---------- Візуальні ефекти ----------
+
+        void SpawnDebris(Vector3 at, Material material, int count)
+        {
+            if (material == null)
+                return;
+            for (int i = 0; i < count; i++)
+            {
+                var piece = Visual(world, PrimitiveType.Cube, material);
+                piece.name = "Debris";
+                piece.position = at + (Vector3)(Random.insideUnitCircle * 0.3f);
+                var scale = Vector3.one * Random.Range(0.12f, 0.28f);
+                piece.localScale = scale;
+                debris.Add(new Debris
+                {
+                    Piece = piece,
+                    Velocity = new Vector3(Random.Range(-4f, 4f), Random.Range(2f, 7f), Random.Range(-2f, 1f)),
+                    Spin = Random.insideUnitSphere * 720f,
+                    Life = Random.Range(0.6f, 1.1f),
+                    Scale = scale,
+                });
+            }
+        }
+
+        // Уламки летять за простою параболою і поступово зменшуються до нуля.
+        void UpdateDebris(float dt)
+        {
+            for (int i = debris.Count - 1; i >= 0; i--)
+            {
+                var d = debris[i];
+                d.Age += dt;
+                if (d.Age >= d.Life || d.Piece == null)
+                {
+                    if (d.Piece != null)
+                        Destroy(d.Piece.gameObject);
+                    debris.RemoveAt(i);
+                    continue;
+                }
+                d.Velocity += (Vector3)Physics2D.gravity * dt;
+                d.Piece.position += d.Velocity * dt;
+                d.Piece.Rotate(d.Spin * dt, Space.Self);
+                d.Piece.localScale = d.Scale * (1f - d.Age / d.Life);
+            }
+        }
+
+        /// Гумки й кишені обох рогаток, снаряд у кишені та точки траєкторії.
+        void UpdateSlingshots(float dt)
+        {
+            bool aiming = state == State.Aiming || state == State.TurnIntro;
+            for (int p = 0; p < 2; p++)
+            {
+                if (bands[p] == null)
+                    continue;
+                var rest = (Vector2)pouchRests[p].position;
+                var target = aiming && p == current ? rest + pull : rest;
+                // Кишеня плавно повертається на місце після пострілу.
+                var pos = p == current ? Vector2.Lerp(pouch, target, 1f - Mathf.Exp(-30f * dt)) : rest;
+                if (p == current)
+                    pouch = pos;
+                bands[p].positionCount = 3;
+                bands[p].SetPosition(0, prongTips[p * 2].position);
+                bands[p].SetPosition(1, new Vector3(pos.x, pos.y, -0.2f));
+                bands[p].SetPosition(2, prongTips[p * 2 + 1].position);
+            }
+
+            if (aiming && projectile != null && !projectile.Body.simulated)
+                projectile.transform.position = new Vector3(pouch.x, pouch.y, 0f);
+
+            bool showDots = state == State.Aiming && pull.magnitude >= minPull;
+            if (showDots)
+            {
+                var velocity = LaunchVelocity();
+                var origin = (Vector2)pouchRests[current].position + pull;
+                var gravity = Physics2D.gravity;
+                for (int i = 0; i < aimDots.Count; i++)
+                {
+                    float t = (i + 1) * 0.07f;
+                    var p = origin + velocity * t + 0.5f * gravity * t * t;
+                    aimDots[i].position = new Vector3(p.x, p.y, -0.1f);
+                    aimDots[i].GetComponent<Renderer>().sharedMaterial = dotMaterials[current];
+                }
+            }
+            foreach (var dot in aimDots)
+                if (dot.gameObject.activeSelf != showDots)
+                    dot.gameObject.SetActive(showDots);
+        }
+
+        // ---------- Інтерфейс ----------
+
+        void UpdateView()
+        {
+            // Рахунок: ● — збита ціль суперника, ○ — ще стоїть; плюс кількість пострілів, що лишилися.
+            int playerCount = singlePlayer ? 1 : 2;
+            for (int p = 0; p < 2; p++)
+            {
+                if (scoreTexts[p] == null)
+                    continue;
+                if (p >= playerCount)
+                {
+                    scoreTexts[p].text = "";
+                    continue;
+                }
+                int total = points[p] + targetsLeft[singlePlayer ? 1 : 1 - p];
+                scoreTexts[p].text = $"Gracz {p + 1}   {Dots(points[p], total)}   Strzały: {ShotLimit - shotsTaken[p]}";
+            }
+
+            bool inTurn = state == State.Aiming || state == State.Flying || state == State.TurnIntro;
+            if (inTurn)
+            {
+                var info = ShapeOf(sequence[Mathf.Clamp(shotsTaken[current] - (state == State.Flying ? 1 : 0), 0, sequence.Length - 1)]);
+                int left = Mathf.Max(0, Mathf.CeilToInt(turnSeconds - (state == State.Aiming ? stateTime : 0f)));
+                turnText.text = singlePlayer ? $"Strzał {Mathf.Min(shotsTaken[0] + (state == State.Flying ? 0 : 1), ShotLimit)}/{ShotLimit}"
+                    : $"Tura: Gracz {current + 1}";
+                if (state == State.Aiming)
+                    turnText.text += $"   {left / 60}:{left % 60:00}";
+                turnText.color = ZutColors.Light(ZutColors.Player(current));
+                shapeText.text = $"Pocisk: {info.Name} – {info.Description}";
+            }
+            else
+            {
+                turnText.text = "";
+                shapeText.text = "";
+            }
+
+            string message = "", detail = "";
+            switch (state)
+            {
+                case State.Waiting:
+                    message = hands.Length == 1 ? "Pokaż otwartą dłoń" : "Pokażcie otwarte dłonie";
+                    detail = receiver.IsReceiving ? ReadinessText() + "\nTrzymaj pięść: menu"
+                        : TrackerLauncher.IsLaunching ? "Uruchamianie trackera…"
+                        : "Brak danych z trackera. Spacja: gra myszą";
+                    break;
+                case State.TurnIntro:
+                    message = singlePlayer ? "Strzelaj!" : $"Gracz {current + 1}";
+                    detail = (turnNote.Length > 0 ? turnNote + "\n" : "") +
+                             $"Forteca: {SlingshotLevels.Names[layout]}. Złap pocisk szczypnięciem, odciągnij i puść";
+                    break;
+                case State.Paused:
+                    message = "Pauza";
+                    detail = "Kciuk w górę: wznów. Trzymaj pięść: menu";
+                    break;
+                case State.Finished:
+                    message = WinnerText();
+                    detail = (singlePlayer ? $"Zbite cele: {points[0]}/3" : $"Wynik {points[0]} : {points[1]}") +
+                             "\nKciuk w górę: rewanż. Pięść: menu";
+                    break;
+            }
+            messageText.text = message;
+            detailText.text = detail;
+            messagePanel.SetActive(message.Length > 0);
+
+            hintText.text = state == State.Aiming ? AimHint() : "";
+        }
+
+        static string Dots(int filled, int total)
+        {
+            var text = "";
+            for (int i = 0; i < total; i++)
+                text += i < filled ? "●" : "○";
+            return text;
+        }
+
+        string WinnerText()
+        {
+            if (singlePlayer)
+                return targetsLeft[1] == 0 ? "Wszystkie cele zbite!" : "Koniec strzałów";
+            if (points[0] == points[1])
+                return "Remis!";
+            return $"Wygrywa Gracz {(points[0] > points[1] ? 1 : 2)}!";
+        }
+
+        string AimHint()
+        {
+            var hand = HandOf(current);
+            if (!hand.IsPresent && receiver.IsReceiving)
+                return $"Gracz {current + 1}: pokaż dłoń";
+            if (needRelease)
+                return "Rozłącz palce, a potem złap pocisk";
+            if (pulling)
+                return pull.magnitude < minPull ? "Odciągnij dalej" : "Puść palce, aby strzelić";
+            return "Złącz kciuk i palec wskazujący, aby złapać pocisk";
+        }
+
+        string ReadinessText()
+        {
+            var text = "";
+            for (int i = 0; i < hands.Length; i++)
+            {
+                if (i > 0)
+                    text += "\n";
+                text += $"Gracz {i + 1}: {(ready[i] ? "gotowy" : hands[i].IsPresent ? "otwórz dłoń" : "nie widać dłoni")}";
+            }
+            return text;
+        }
+    }
+}
