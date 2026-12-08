@@ -7,12 +7,16 @@ using UnityEngine;
 
 namespace IPZ.Tracking
 {
+    // Автоматично запускає Python-трекер (Tracker/tracker.py) під час старту гри, якщо він ще не працює,
+    // і зупиняє його при виході. Так гравцям не треба окремо запускати трекер вручну.
     public static class TrackerLauncher
     {
+        // Порт керування трекера: якщо він зайнятий, трекер уже запущено.
         const int ControlPort = 5056;
 
         static Process process;
 
+        // Чи трекер запущено нами й він ще працює (сцени показують «Uruchamianie trackera…»).
         public static bool IsLaunching
         {
             get
@@ -28,6 +32,7 @@ namespace IPZ.Tracking
             }
         }
 
+        // Викликається Unity автоматично ще до завантаження першої сцени.
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Launch()
         {
@@ -52,6 +57,7 @@ namespace IPZ.Tracking
             }
         }
 
+        // Спроба зайняти порт керування: вдалося — трекера немає; помилка — порт уже тримає працюючий трекер.
         static bool IsTrackerRunning()
         {
             try
@@ -65,6 +71,7 @@ namespace IPZ.Tracking
             }
         }
 
+        // Шукаємо теку Tracker поруч із проєктом або на рівень вище (для зібраної гри).
         static string FindTrackerFolder()
         {
             var root = Path.GetDirectoryName(Application.dataPath);
@@ -79,6 +86,8 @@ namespace IPZ.Tracking
             return null;
         }
 
+        // Як запускати: напряму через Python з віртуального середовища .venv, якщо воно є;
+        // інакше через run.cmd (Windows) або run.sh (Linux/macOS), які самі створять середовище.
         static ProcessStartInfo CreateStartInfo(string folder)
         {
             bool windows = Application.platform == RuntimePlatform.WindowsEditor
@@ -110,6 +119,7 @@ namespace IPZ.Tracking
             };
         }
 
+        // При виході з гри вбиваємо процес трекера, якщо його запустили ми.
         static void Stop()
         {
             Application.quitting -= Stop;

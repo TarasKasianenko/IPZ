@@ -1,7 +1,9 @@
 @echo off
+REM Запуск трекера у Windows: за потреби ставить uv, створює .venv з Python 3.13 і залежностями, потім запускає tracker.py.
 setlocal
 cd /d "%~dp0"
 
+REM Середовище вже є — одразу запуск.
 if exist ".venv\Scripts\python.exe" goto run
 
 where uv >nul 2>nul
@@ -18,6 +20,7 @@ if errorlevel 1 goto failed
 uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 if errorlevel 1 goto failed
 
+REM Оновлення залежностей і запуск; при помилці вікно не закривається, щоб було видно повідомлення.
 :run
 set "PATH=%USERPROFILE%\.local\bin;%PATH%"
 where uv >nul 2>nul && uv pip install -q --python .venv\Scripts\python.exe -r requirements.txt
@@ -25,6 +28,7 @@ where uv >nul 2>nul && uv pip install -q --python .venv\Scripts\python.exe -r re
 if errorlevel 1 pause
 exit /b %errorlevel%
 
+REM Невдале встановлення: прибираємо недороблене середовище.
 :failed
 echo Setup failed.
 if exist .venv rmdir /s /q .venv

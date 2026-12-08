@@ -10,10 +10,12 @@ namespace IPZ.Lobby
     [RequireComponent(typeof(HandPointer), typeof(CameraSettingsPanel))]
     public class LobbyMenu : MonoBehaviour
     {
+        // Ключі збережених налаштувань (кількість гравців і звук), спільні з іграми.
         const string PlayersKey = "ipz.players";
         const string SoundKey = "ipz.sound";
         static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
 
+        // Кольори рядка стану трекера і курсора (звичайний / під час щипка).
         static readonly Color StatusOk = ZutColors.Light(ZutColors.Green);
         static readonly Color StatusBad = ZutColors.Red;
         static Color CursorIdle => ZutColors.Glow(ZutColors.Blue, 2.5f);
@@ -31,6 +33,7 @@ namespace IPZ.Lobby
         [SerializeField] TextMesh statusText;
         [SerializeField] TextMesh toastText;
         [SerializeField] Renderer cursor;
+        // Площина перед кнопками, у якій літає кулька-курсор руки.
         [SerializeField] float cursorPlaneZ = -2f;
 
         [Header("Layout")]
@@ -43,6 +46,7 @@ namespace IPZ.Lobby
         [SerializeField] string gameSceneName = "Game";
         [SerializeField] string mazeSceneName = "Maze";
         [SerializeField] string slingshotSceneName = "Slingshot";
+        // Скільки секунд після руху миші вона має пріоритет над рукою.
         [SerializeField] float mouseOverrideSeconds = 2f;
 
         HandPointer hand;
@@ -60,6 +64,7 @@ namespace IPZ.Lobby
 
         bool IsInfoOpen => infoPanel.activeSelf || cameras.IsOpen;
 
+        // Читаємо збережені налаштування, підписуємося на заставку і виставляємо підписи кнопок.
         void Awake()
         {
             hand = GetComponent<HandPointer>();
@@ -83,6 +88,7 @@ namespace IPZ.Lobby
             }
         }
 
+        // Поки показується заставка (AttractMode), меню не реагує; після неї натискання «з'їдається», щоб не клікнути випадково.
         void Update()
         {
             if (attract != null && attract.IsActive)
@@ -135,6 +141,7 @@ namespace IPZ.Lobby
             cursorVisible = useHand;
         }
 
+        // Підсвітка кнопки під курсором і клік (натиснути й відпустити над тією самою кнопкою).
         void HandlePointer(Vector2 viewport, bool pressed)
         {
             var hovered = usingHand || !hand.IsVisible || Time.unscaledTime < mouseActiveUntil
@@ -165,12 +172,14 @@ namespace IPZ.Lobby
                 Run(clicked);
         }
 
+        // Промінь з камери через точку курсора: перша кнопка, в колайдер якої він влучив.
         MenuButton3D FindButton(Vector2 viewport)
         {
             var ray = menuCamera.ViewportPointToRay(new Vector3(viewport.x, viewport.y, 0f));
             return Physics.Raycast(ray, out var hit, 100f) ? hit.collider.GetComponentInParent<MenuButton3D>() : null;
         }
 
+        // Рядок стану трекера, живий текст «Test dłoni» і підписи кнопок з камерами.
         void UpdateTexts()
         {
             bool receiving = hand.IsReceiving;
@@ -195,6 +204,7 @@ namespace IPZ.Lobby
                 toastText.text = "";
         }
 
+        // Кулька-курсор руки: ставимо в точку перетину променя з площиною курсора, колір залежить від щипка.
         void UpdateCursor(Vector2 viewport, bool pressed, bool visible)
         {
             if (cursor.gameObject.activeSelf != visible)
@@ -209,6 +219,7 @@ namespace IPZ.Lobby
             cursor.SetPropertyBlock(cursorBlock);
         }
 
+        // Що робить кожна кнопка меню.
         void Run(MenuButton3D button)
         {
             switch (button.Action)
@@ -277,6 +288,7 @@ namespace IPZ.Lobby
             }
         }
 
+        // Після заставки меню повертається у вихідний стан.
         void ResetView()
         {
             infoPanel.SetActive(false);
@@ -285,6 +297,7 @@ namespace IPZ.Lobby
             PlayerPrefs.Save();
         }
 
+        // Показати інформаційну панель із заголовком і текстом.
         void OpenInfo(string title, string body)
         {
             infoTitle.text = title;
@@ -292,6 +305,7 @@ namespace IPZ.Lobby
             infoPanel.SetActive(true);
         }
 
+        // Завантаження гри; якщо сцени немає в Build Settings, показуємо підказку замість помилки.
         void Play(string sceneName)
         {
             PlayerPrefs.Save();
@@ -304,6 +318,7 @@ namespace IPZ.Lobby
             }
         }
 
+        // Вихід: у редакторі зупиняє Play Mode, у зібраній грі закриває програму.
         void Quit()
         {
             PlayerPrefs.Save();
@@ -316,9 +331,11 @@ namespace IPZ.Lobby
 
         string PlayersText() => $"Gracze: {players}";
 
+        // -1 — спільна камера, -2 — даних про камери немає.
         static string CameraText(int index) => index >= 0 ? $"kamera {index}" : index == -1 ? "wspólna" : "kamera —";
         string SoundText() => soundOn ? "Dźwięk: włączony" : "Dźwięk: wyłączony";
 
+        // Текст панелі «Test dłoni»: чи є зв'язок із трекером, чи видно руки, чи зведені пальці.
         string HandCheckText()
         {
             if (!hand.IsReceiving)

@@ -56,6 +56,8 @@ namespace IPZ.Lobby
         static Material buttonMaterial, panelMaterial, floorMaterial, cursorMaterial, screenMaterial, frameMaterial;
         static Material rimMaterial, greenGlow, blueGlow;
 
+        // Пункт меню редактора: IPZ → Rebuild Lobby Scene. Будує камеру, оточення, шапку, сітку кнопок,
+        // інформаційну панель, панель камер, курсор руки і заставку, а потім зберігає сцену першою в Build Settings.
         [MenuItem("IPZ/Rebuild Lobby Scene")]
         public static void Build()
         {
@@ -161,6 +163,7 @@ namespace IPZ.Lobby
             AssetDatabase.SaveAssets();
         }
 
+        // Перспективна камера перед меню (кут огляду потім підганяє LobbyMenu під пропорції екрана).
         static Camera BuildCamera()
         {
             var go = new GameObject("Main Camera") { tag = "MainCamera" };
@@ -173,6 +176,7 @@ namespace IPZ.Lobby
             return camera;
         }
 
+        // Світло, темна «підлога» в перспективі та світні лінії на ній (зліва зелені, справа сині).
         static void BuildEnvironment(Transform parent)
         {
             var lightObject = new GameObject("Directional Light");
@@ -198,6 +202,7 @@ namespace IPZ.Lobby
             }
         }
 
+        // Елементи заставки: великий заголовок, підказка, смужка прогресу і шаблони матеріалів для космосу.
         static void BuildAttract(Transform parent, AttractMode attract, Camera camera, GameObject menuRoot)
         {
             const float barWidth = 8f;
@@ -230,8 +235,10 @@ namespace IPZ.Lobby
             root.SetActive(false);
         }
 
+        // Режими змішування для неосвітлюваних матеріалів: непрозорий, додавальний (світіння), напівпрозорий.
         enum Blending { Opaque, Additive, Alpha }
 
+        // Неосвітлюваний матеріал URP з потрібним режимом прозорості.
         static Material UnlitMaterial(string name, Blending blending)
         {
             var path = $"{MaterialFolder}/{name}.mat";
@@ -262,6 +269,7 @@ namespace IPZ.Lobby
             return material;
         }
 
+        // Інформаційна панель («Jak grać», «O projekcie», «Test dłoni») з кнопкою «Wstecz».
         static GameObject BuildPanel(Transform parent, out TextMesh title, out TextMesh body, out MenuButton3D back)
         {
             var panel = new GameObject("InfoPanel");
@@ -285,6 +293,7 @@ namespace IPZ.Lobby
             return panel;
         }
 
+        // Панель «Kamery»: дві колонки з попереднім переглядом камер гравців, кнопки пошуку й повернення.
         static void BuildCameraPanel(Transform parent, CameraSettingsPanel settings)
         {
             var panel = new GameObject("CameraPanel");
@@ -331,6 +340,7 @@ namespace IPZ.Lobby
             panel.SetActive(false);
         }
 
+        // Колонка одного гравця: заголовок, рамка з живим зображенням камери (свій UDP-порт), кнопки «<» і «>».
         static MenuButton3D[] BuildCameraColumn(Transform parent, float x, string title, Color color, int previewPort,
             MenuAction prev, MenuAction next, out GameObject screen, out TextMesh label, out TextMesh placeholder)
         {
@@ -435,6 +445,7 @@ namespace IPZ.Lobby
             return button;
         }
 
+        // Частина кнопки з власним мешем і спільним плоским матеріалом.
         static Renderer MeshPart(Transform parent, string name, Mesh mesh, Vector3 position)
         {
             var go = new GameObject(name);
@@ -468,6 +479,7 @@ namespace IPZ.Lobby
             return mesh;
         }
 
+        // Білий неосвітлюваний матеріал; справжні кольори задає MenuButton3D через MaterialPropertyBlock.
         static Material FlatMaterial(string name)
         {
             if (!AssetDatabase.IsValidFolder(MaterialFolder))
@@ -484,6 +496,7 @@ namespace IPZ.Lobby
             return material;
         }
 
+        // 3D-текст із вбудованим шрифтом Unity.
         static TextMesh MakeText(Transform parent, string name, string text, float size, Vector3 position, Color color,
             FontStyle style = FontStyle.Normal)
         {
@@ -504,6 +517,7 @@ namespace IPZ.Lobby
             return mesh;
         }
 
+        // Знаходить або створює освітлюваний матеріал-асет із кольором і гладкістю.
         static Material GetMaterial(string name, Color color, float smoothness, string shader = "Universal Render Pipeline/Lit")
         {
             if (!AssetDatabase.IsValidFolder(MaterialFolder))
@@ -522,6 +536,7 @@ namespace IPZ.Lobby
             return material;
         }
 
+        // Лобі має бути першою сценою в Build Settings: з неї стартує гра.
         static void AddToBuildSettings()
         {
             var scenes = EditorBuildSettings.scenes.ToList();

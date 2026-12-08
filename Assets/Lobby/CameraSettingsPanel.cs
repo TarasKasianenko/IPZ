@@ -5,12 +5,15 @@ using UnityEngine;
 
 namespace IPZ.Lobby
 {
+    // Панель «Kamery» в лобі: показує попередній перегляд камер обох гравців і дозволяє перемикати,
+    // яка камера належить кожному гравцю (або одна спільна камера на двох).
     public class CameraSettingsPanel : MonoBehaviour
     {
         static readonly Color StatusOk = ZutColors.Light(ZutColors.Green);
         static readonly Color StatusBad = ZutColors.Red;
         static readonly Color StatusIdle = ZutColors.Muted;
 
+        // Посилання на об'єкти панелі, які заповнює генератор сцени лобі.
         [SerializeField] GameObject panel;
         [SerializeField] MenuButton3D[] buttons;
         [SerializeField] TextMesh p1Label;
@@ -23,6 +26,7 @@ namespace IPZ.Lobby
         HandTrackingReceiver receiver;
         HandPointer hand;
 
+        // Чи відкрита панель зараз; кнопки панелі LobbyMenu також обробляє як звичайні.
         public bool IsOpen => panel.activeSelf;
         public IEnumerable<MenuButton3D> Buttons => buttons;
 
@@ -33,6 +37,7 @@ namespace IPZ.Lobby
             panel.SetActive(false);
         }
 
+        // Відкриття панелі одразу просить трекер пошукати підключені камери.
         public void Open()
         {
             panel.SetActive(true);
@@ -42,6 +47,7 @@ namespace IPZ.Lobby
 
         public void Close() => panel.SetActive(false);
 
+        // Обробка кнопок панелі: «<» / «>» перемикають камеру гравця, «Szukaj kamer» — новий пошук.
         public bool Handle(MenuAction action)
         {
             var state = receiver.Cameras;
@@ -70,6 +76,7 @@ namespace IPZ.Lobby
                 Refresh();
         }
 
+        // Оновлення написів і стану: яка камера в кого, чи видно руки, чи йде пошук, чи є помилка.
         void Refresh()
         {
             var state = receiver.Cameras;
@@ -85,6 +92,7 @@ namespace IPZ.Lobby
                 return;
             }
 
+            // p2 = -1 означає, що другої камери немає і гравець 2 грає в правій половині кадру камери гравця 1.
             bool separate = state.p2 >= 0;
             p1Label.text = $"Kamera {state.p1}";
             p2Label.text = separate ? $"Kamera {state.p2}" : "Wspólna";
@@ -100,6 +108,7 @@ namespace IPZ.Lobby
                 SetStatus($"Gracz 1: {PlayerText(0)}    Gracz 2: {PlayerText(1)}", StatusOk);
         }
 
+        // Чи бачить трекер хоча б одну руку цього гравця.
         string PlayerText(int player)
         {
             int first = player * HandTrackingReceiver.HandsPerPlayer;
@@ -118,6 +127,7 @@ namespace IPZ.Lobby
                 go.SetActive(active);
         }
 
+        // Камери, які можна вибрати гравцю 1: усі доступні (плюс поточна, навіть якщо її немає в списку).
         static List<int> P1Options(CameraState state)
         {
             var options = (state.available ?? new int[0]).ToList();
@@ -127,6 +137,7 @@ namespace IPZ.Lobby
             return options;
         }
 
+        // Варіанти для гравця 2: «спільна» (-1) і всі камери, крім камери гравця 1.
         static List<int> P2Options(CameraState state)
         {
             var options = new List<int> { -1 };
@@ -134,6 +145,7 @@ namespace IPZ.Lobby
             return options;
         }
 
+        // Наступний або попередній варіант по колу.
         static int Step(List<int> options, int current, bool forward)
         {
             int index = options.IndexOf(current);

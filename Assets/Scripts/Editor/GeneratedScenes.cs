@@ -10,12 +10,16 @@ using UnityEngine.SceneManagement;
 
 namespace IPZ.Style
 {
+    // Автоматична перебудова всіх сцен: сцени генеруються кодом, і коли код генераторів змінюється,
+    // Version збільшують — тоді при наступному відкритті редактора сцени перебудуються самі.
     [InitializeOnLoad]
     public static class GeneratedScenes
     {
+        // Поточна версія генераторів і файл (у Library, не в git), де записано, яку версію вже зібрано на цій машині.
         const int Version = 10;
         const string StampPath = "Library/IPZGeneratedScenes.txt";
 
+        // Статичний конструктор виконується при завантаженні редактора; у batchmode перебудову запускають явно.
         static GeneratedScenes()
         {
             if (Application.isBatchMode)
@@ -23,6 +27,7 @@ namespace IPZ.Style
             EditorApplication.delayCall += RebuildIfOutdated;
         }
 
+        // Чекаємо, поки редактор не зайнятий (компіляція, імпорт, Play Mode), і перебудовуємо, якщо версія застаріла.
         static void RebuildIfOutdated()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling || EditorApplication.isUpdating)
@@ -37,6 +42,7 @@ namespace IPZ.Style
         }
 
         [MenuItem("IPZ/Rebuild All Scenes")]
+        // Перебудовує всі сцени й повертає відкритою ту сцену, з якою працювали.
         public static void RebuildAll()
         {
             var active = SceneManager.GetActiveScene().path;

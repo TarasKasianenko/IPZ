@@ -5,14 +5,20 @@ using UnityEngine.Rendering;
 
 namespace IPZ.Lobby
 {
+    // Заставка лобі («режим привернення уваги»): космос із зірками, астероїдами, планетами й падаючими зірками.
+    // Руки перед камерою стають світними точками, що розштовхують зірки й астероїди, а щипок пускає ударну хвилю.
+    // Підняти долоню й потримати (або клацнути мишею) — перехід до меню. Без активності меню знову змінюється заставкою.
     [RequireComponent(typeof(HandTrackingReceiver))]
     public class AttractMode : MonoBehaviour
     {
+        // Номери точок руки MediaPipe, ідентифікатори властивостей шейдера.
         const int Wrist = 0, ThumbTip = 4, IndexTip = 8, MiddleKnuckle = 9;
         static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
         static readonly int BaseMap = Shader.PropertyToID("_BaseMap");
+        // Заставка показується лише при першому запуску лобі; після повернення з гри одразу відкривається меню.
         static bool startedOnce;
 
+        // Дані однієї зірки: зсув від рук (push), колір, розмір, «глибина» для паралаксу і випадкове зерно для мерехтіння.
         class Star
         {
             public Transform transform;
@@ -22,6 +28,7 @@ namespace IPZ.Lobby
             public float size, depth, seed;
         }
 
+        // Астероїд летить і обертається; руки можуть його відштовхнути.
         class Asteroid
         {
             public Transform transform;
@@ -29,12 +36,14 @@ namespace IPZ.Lobby
             public float speed, spin;
         }
 
+        // Планета повільно обертається.
         class Planet
         {
             public Transform transform;
             public float spin;
         }
 
+        // Ударна хвиля від щипка: розширюється й згасає за ringSeconds.
         class Ring
         {
             public Transform transform;
@@ -42,6 +51,7 @@ namespace IPZ.Lobby
             public float age = float.PositiveInfinity;
         }
 
+        // Посилання, які заповнює генератор сцени лобі.
         [Header("Scene")]
         [SerializeField] Camera view;
         [SerializeField] GameObject menuRoot;
@@ -60,10 +70,12 @@ namespace IPZ.Lobby
         [SerializeField] Color nebulaA = new Color(0.35f, 0.08f, 0.45f);
         [SerializeField] Color nebulaB = new Color(0.02f, 0.25f, 0.45f);
 
+        // Скільки тримати руку, щоб прокинутися, і через скільки секунд бездіяльності знову показати заставку.
         [Header("Timing")]
         [SerializeField] float wakeSeconds = 1.2f;
         [SerializeField] float idleSeconds = 45f;
 
+        // Кількість і поведінка космічних об'єктів.
         [Header("Space")]
         [SerializeField] Vector2 halfExtents = new Vector2(11f, 6.2f);
         [SerializeField] int starCount = 160;
@@ -79,11 +91,13 @@ namespace IPZ.Lobby
         [SerializeField] float ringSeconds = 1.2f;
         [SerializeField] float ringSpacing = 0.8f;
 
+        // Як рука з кадру камери відображається на екран (як у HandPointer).
         [Header("Hands")]
         [SerializeField] float edgeMargin = 0.15f;
         [SerializeField] float cameraAspect = 4f / 3f;
 
         readonly Vector3[] points = new Vector3[HandTrackingReceiver.LandmarkCount];
+        // Видимі зараз руки у світових координатах заставки, чи щипок, і де востаннє була ударна хвиля.
         readonly Vector3[] hands = new Vector3[HandTrackingReceiver.HandCount];
         readonly bool[] pinching = new bool[HandTrackingReceiver.HandCount];
         readonly Vector3[] lastRingAt = new Vector3[HandTrackingReceiver.HandCount];
@@ -104,9 +118,11 @@ namespace IPZ.Lobby
         float hold, lastActivity;
         Vector3 lastMouse;
 
+        // Чи показується заставка; подія Started сповіщає меню, що воно сховане й треба скинути його стан.
         public bool IsActive { get; private set; }
         public event Action Started;
 
+        // Створюємо весь космос один раз; при першому запуску показуємо заставку.
         void Awake()
         {
             receiver = GetComponent<HandTrackingReceiver>();
@@ -123,6 +139,8 @@ namespace IPZ.Lobby
             startedOnce = true;
         }
 
+        // У заставці: накопичуємо час утримання руки (або клік) і анімуємо космос.
+        // У меню: стежимо за активністю, і після idleSeconds без рук і миші знову вмикаємо заставку.
         void Update()
         {
             ReadHands();
@@ -153,6 +171,7 @@ namespace IPZ.Lobby
             }
         }
 
+        // Перемикання між заставкою і меню.
         void SetActive(bool active)
         {
             IsActive = active;
@@ -164,6 +183,7 @@ namespace IPZ.Lobby
                 Started?.Invoke();
         }
 
+        // Зчитуємо всі видимі руки: центр долоні → точка на екрані, плюс чи зведені пальці (щипок).
         void ReadHands()
         {
             handCount = 0;
@@ -179,6 +199,7 @@ namespace IPZ.Lobby
             }
         }
 
+        // Будь-яка дія мишею чи клавіатурою вважається активністю; клік або клавіша — ще й «прокинутися».
         bool ReadMouse(out bool clicked)
         {
             clicked = Input.GetMouseButtonDown(0) || Input.anyKeyDown;
@@ -187,6 +208,7 @@ namespace IPZ.Lobby
             return clicked || moved || Input.mouseScrollDelta.y != 0f;
         }
 
+        // Тло: темне небо з двома шарами туманностей (згенеровані текстури).
         void BuildSky()
         {
             var background = new Material(backgroundMaterial);
@@ -201,6 +223,7 @@ namespace IPZ.Lobby
             CreateQuad("Nebula Near", nebulaNear, new Vector3(0f, 0f, 16f), new Vector2(76f, 46f));
         }
 
+        // Кілька планет зі смугастими текстурами; тінь кожної розрахована так, щоб з позиції камери вона покривала планету.
         void SpawnPlanets()
         {
             planets = new[]
@@ -243,6 +266,7 @@ namespace IPZ.Lobby
             return new Planet { transform = sphere, spin = UnityEngine.Random.Range(4f, 8f) };
         }
 
+        // Зірки різного розміру й відтінку; «глибші» (ближчі) зірки більші.
         void SpawnStars()
         {
             var material = AdditiveMaterial(StarTexture(), Color.white);
@@ -270,6 +294,7 @@ namespace IPZ.Lobby
             }
         }
 
+        // Астероїди з кам'янистими текстурами, що дрейфують у різних напрямках.
         void SpawnAsteroids()
         {
             var rocks = new[]
@@ -309,6 +334,7 @@ namespace IPZ.Lobby
             }
         }
 
+        // Пули об'єктів для ударних хвиль, світіння рук і падаючої зірки (створюються заздалегідь, щоб не смикати пам'ять).
         void SpawnEffects()
         {
             var ringMaterial = AdditiveMaterial(RingTexture(0.85f, 0.06f), Color.white);
@@ -334,6 +360,7 @@ namespace IPZ.Lobby
             nextShootingStar = Time.unscaledTime + 2f;
         }
 
+        // Туманності повільно пливуть і «дихають».
         void UpdateSky(float dt)
         {
             float time = Time.unscaledTime;
@@ -343,6 +370,7 @@ namespace IPZ.Lobby
                 planet.transform.Rotate(Vector3.up, planet.spin * dt, Space.Self);
         }
 
+        // Зірки дрейфують, загортаються по краях екрана, розштовхуються руками й мерехтять (сильніше, коли їх штовхнули).
         void UpdateStars(float dt)
         {
             float time = Time.unscaledTime;
@@ -387,6 +415,7 @@ namespace IPZ.Lobby
             }
         }
 
+        // Астероїди летять, обертаються й відскакують від рук; за межами екрана з'являються з протилежного боку.
         void UpdateAsteroids(float dt)
         {
             foreach (var a in asteroids)
@@ -419,6 +448,7 @@ namespace IPZ.Lobby
             }
         }
 
+        // Час від часу через небо пролітає падаюча зірка, що плавно з'являється й зникає.
         void UpdateShootingStar(float dt)
         {
             float time = Time.unscaledTime;
@@ -447,6 +477,7 @@ namespace IPZ.Lobby
                 shootingStar.gameObject.SetActive(false);
         }
 
+        // Світні точки рук пульсують; щипок запускає ударну хвилю (не частіше, ніж рука зрушить на певну відстань).
         void UpdateHands(float dt)
         {
             float time = Time.unscaledTime;
@@ -496,6 +527,7 @@ namespace IPZ.Lobby
             }
         }
 
+        // Наступна вільна ударна хвиля з пулу стартує в точці руки.
         void SpawnRing(Vector3 position)
         {
             var ring = rings[nextRing];
@@ -506,6 +538,7 @@ namespace IPZ.Lobby
             ring.transform.gameObject.SetActive(true);
         }
 
+        // Смужка прогресу утримання руки та підказка, що робити (мерехтить, поки рук немає).
         void UpdatePrompt()
         {
             float fill = Mathf.Clamp01(hold / wakeSeconds);
@@ -521,6 +554,7 @@ namespace IPZ.Lobby
             prompt.color = color;
         }
 
+        // Матеріали створюються з шаблонів сцени з підставленою згенерованою текстурою.
         Material RockMaterial(Color color, int seed)
         {
             var material = new Material(asteroidMaterial);
@@ -537,6 +571,7 @@ namespace IPZ.Lobby
             return material;
         }
 
+        // Плоский прямокутник (для спрайтів-ефектів) у корені заставки.
         Transform CreateQuad(string name, Material material, Vector3 position, Vector2 size)
         {
             var quad = CreatePart(attractRoot.transform, PrimitiveType.Quad, material, position, new Vector3(size.x, size.y, 1f), Vector3.zero);
@@ -559,6 +594,7 @@ namespace IPZ.Lobby
             return part.transform;
         }
 
+        // Процедурні текстури (без файлів-картинок): туманність із шуму кількох октав синусоїд.
         static Texture2D NebulaTexture(Color first, Color second, int seed)
         {
             var random = new System.Random(seed);
@@ -592,6 +628,7 @@ namespace IPZ.Lobby
             });
         }
 
+        // Смугаста планета, як газовий гігант.
         static Texture2D PlanetTexture(Color light, Color dark)
         {
             var random = new System.Random(light.GetHashCode());
@@ -606,6 +643,7 @@ namespace IPZ.Lobby
             });
         }
 
+        // Кам'янистий астероїд: освітлена куля з зернистістю й кратерами.
         static Texture2D RockTexture(Color color, int seed)
         {
             var random = new System.Random(seed);
@@ -637,6 +675,7 @@ namespace IPZ.Lobby
             });
         }
 
+        // Тінь нічної сторони планети.
         static Texture2D ShadeTexture()
         {
             var light = new Vector3(-0.55f, 0.5f, 0.67f).normalized;
@@ -652,6 +691,7 @@ namespace IPZ.Lobby
             });
         }
 
+        // М'яке світіння, зірка з променями, кільце хвилі, слід падаючої зірки.
         static Texture2D HaloTexture() => Generate(128, 128, TextureWrapMode.Clamp, (u, v) =>
         {
             float r = Radius(u, v) * 1.45f;
@@ -679,6 +719,7 @@ namespace IPZ.Lobby
 
         static float Radius(float u, float v) => Vector2.Distance(new Vector2(u, v), new Vector2(0.5f, 0.5f)) * 2f;
 
+        // Заповнює текстуру за формулою від координат u, v (0..1).
         static Texture2D Generate(int width, int height, TextureWrapMode wrap, Func<float, float, Color> value)
         {
             var texture = new Texture2D(width, height, TextureFormat.RGBA32, true) { wrapMode = wrap };
@@ -691,6 +732,7 @@ namespace IPZ.Lobby
             return texture;
         }
 
+        // Точка екрана → точка у площині заставки.
         Vector3 ToWorld(Vector2 viewport)
         {
             var ray = view.ViewportPointToRay(new Vector3(viewport.x, viewport.y, 0f));
@@ -699,6 +741,7 @@ namespace IPZ.Lobby
             return root.InverseTransformPoint(ray.GetPoint(distance));
         }
 
+        // «Загортання» координати: що вилетіло за край, з'являється з іншого боку.
         static float Wrap(float value, float half) =>
             value > half ? value - 2f * half : value < -half ? value + 2f * half : value;
 

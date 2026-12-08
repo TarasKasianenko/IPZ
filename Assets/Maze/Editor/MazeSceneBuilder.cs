@@ -10,12 +10,16 @@ using UnityEngine.Rendering;
 
 namespace IPZ.Maze
 {
+    // Генерує сцену Assets/Maze/Maze.unity: матеріали, камеру, світло, інтерфейс і логіку гри «Labirynt».
+    // Самі рівні будує MazeGame під час гри. Перебудова затирає ручні зміни в сцені.
     public static class MazeSceneBuilder
     {
         const string ScenePath = "Assets/Maze/Maze.unity";
         const string ArtFolder = "Assets/Maze/Art";
+        // Площина інтерфейсу ближче до камери, ніж дошка.
         const float HudZ = -3f;
 
+        // Пункт меню редактора: IPZ → Rebuild Maze Scene.
         [MenuItem("IPZ/Rebuild Maze Scene")]
         public static void Build()
         {
@@ -39,6 +43,7 @@ namespace IPZ.Maze
             var screenMaterial = NeonStyle.Screen(ArtFolder);
             var panelMaterial = Transparent("MessagePanel", new Color(ZutColors.Night.r, ZutColors.Night.g, ZutColors.Night.b, 0.86f));
 
+            // Порожня сцена з рівним фоновим освітленням.
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             RenderSettings.ambientMode = AmbientMode.Flat;
             RenderSettings.ambientLight = new Color(0.45f, 0.5f, 0.6f);
@@ -58,6 +63,7 @@ namespace IPZ.Maze
             light.shadows = LightShadows.None;
             NeonStyle.AddBloom();
 
+            // Дошка, що нахиляється, і кулька на ній.
             var board = new GameObject("Board").transform;
             var ball = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             ball.name = "Ball";
@@ -65,6 +71,7 @@ namespace IPZ.Maze
             ball.transform.SetParent(board, false);
             ball.GetComponent<Renderer>().sharedMaterial = ballMaterial;
 
+            // Інтерфейс: назва, рівень, час, падіння, підказки та індикатори нахилу для кожного гравця.
             var hud = new GameObject("HUD").transform;
             NeonStyle.Logo(hud, new Vector3(-11.9f, 6.45f, HudZ), 1.2f);
             var title = NeonStyle.Text(hud, "Title", "Labirynt", 1.5f, new Vector3(-10.9f, 6.45f, HudZ), Color.white, FontStyle.Bold);
@@ -82,6 +89,7 @@ namespace IPZ.Maze
             NeonStyle.Text(yIndicator, "Axis", "Y", 0.9f, new Vector3(0f, -2.85f, 0f), ZutColors.Light(ZutColors.Green), FontStyle.Bold);
             NeonStyle.Text(xIndicator, "Axis", "X", 0.9f, new Vector3(-2.75f, 0f, 0f), ZutColors.Light(ZutColors.Blue), FontStyle.Bold);
 
+            // Центральна панель повідомлень із двоколірними лініями зверху й знизу.
             var panel = GameObject.CreatePrimitive(PrimitiveType.Quad);
             panel.name = "MessagePanel";
             Object.DestroyImmediate(panel.GetComponent<Collider>());
@@ -104,6 +112,7 @@ namespace IPZ.Maze
             NeonStyle.GlowFrame("Camera Glow", hud, thumbnailPosition + new Vector3(0f, 0f, -0.02f), new Vector2(2.6f, 1.95f), 0.06f, blueGlow);
             var thumbnail = NeonStyle.GlowQuad("Camera View", hud, thumbnailPosition, new Vector2(2.5f, 1.875f), screenMaterial);
 
+            // Об'єкт з логікою гри, звуком і мініатюрою камери; посилання прив'язуються через SerializedObject.
             var root = new GameObject("Maze");
             root.AddComponent<HandTrackingReceiver>();
             root.AddComponent<AudioSource>();
@@ -145,6 +154,7 @@ namespace IPZ.Maze
             AssetDatabase.SaveAssets();
         }
 
+        // Індикатор нахилу: доріжка, позначка центру і маркер, що рухається.
         static Transform Indicator(Transform parent, string name, Vector3 position, bool vertical, Material track, Material glow,
             out Transform marker)
         {
@@ -158,6 +168,7 @@ namespace IPZ.Maze
             return root;
         }
 
+        // Текстура підлоги: сітка клітинок лабіринту з віньєткою (темнішає до країв).
         static Material FloorMaterial()
         {
             const int cols = 17, rows = 11, cellPixels = 64;
@@ -197,6 +208,7 @@ namespace IPZ.Maze
             return material;
         }
 
+        // Напівпрозорий матеріал для підкладки повідомлень.
         static Material Transparent(string name, Color color)
         {
             var material = NeonStyle.Glow(ArtFolder, name, Color.white, 1f);

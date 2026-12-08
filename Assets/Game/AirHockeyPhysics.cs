@@ -7,14 +7,17 @@ namespace IPZ.AirHockey
     /// Player 0 defends the left goal and player 1 the right one.
     public class AirHockeyPhysics
     {
+        // Розміри стола й об'єктів у «столових» одиницях: половина довжини й ширини, половина ширини воріт, радіуси шайби й битки.
         public const float HalfLength = 8f;
         public const float HalfWidth = 3.9f;
         public const float GoalHalfWidth = 1.3f;
         public const float PuckRadius = 0.38f;
         public const float MalletRadius = 0.62f;
 
+        // Фізика рахується дрібними кроками (240 разів на секунду), щоб швидка шайба не пролітала крізь битку чи борт.
         const float StepSeconds = 1f / 240f;
         const int MaxSteps = 16;
+        // Налаштування «відчуття» гри: тертя, пружність бортів і битки, граничні швидкості, швидкість реакції битки на руку.
         const float Friction = 0.35f;
         const float WallBounce = 0.9f;
         const float MalletBounce = 0.75f;
@@ -23,6 +26,7 @@ namespace IPZ.AirHockey
         const float MalletResponse = 25f;
         const float SoundMinSpeed = 0.5f;
 
+        // Поточний стан: положення й швидкість шайби, положення биток обох гравців.
         public Vector2 PuckPosition { get; private set; }
         public Vector2 PuckVelocity { get; private set; }
         public readonly Vector2[] MalletPositions = new Vector2[2];
@@ -30,6 +34,7 @@ namespace IPZ.AirHockey
         readonly Vector2[] malletVelocities = new Vector2[2];
 
         /// Raised with the impact speed.
+        // Події для звуків ударів (гра підписується на них і програє звук).
         public event Action<float> MalletHit;
         public event Action<float> WallHit;
 
@@ -39,8 +44,10 @@ namespace IPZ.AirHockey
             MalletPositions[1] = Home(1);
         }
 
+        // Стартова позиція битки: середина своєї половини стола.
         public static Vector2 Home(int player) => new Vector2(player == 0 ? -HalfLength * 0.5f : HalfLength * 0.5f, 0f);
 
+        // Ставить нерухому шайбу (на початку раунду або після гола).
         public void PlacePuck(Vector2 position)
         {
             PuckPosition = position;
@@ -57,6 +64,7 @@ namespace IPZ.AirHockey
         }
 
         /// Advances the table. Returns the player who scored, or -1. The puck stays put unless simulatePuck is set.
+        // target0/target1 — куди гравці тягнуть битки рукою; битки обмежуються своєю половиною.
         public int Step(float deltaTime, Vector2 target0, Vector2 target1, bool simulatePuck)
         {
             int steps = Mathf.Clamp(Mathf.CeilToInt(deltaTime / StepSeconds), 1, MaxSteps);
@@ -82,6 +90,7 @@ namespace IPZ.AirHockey
             return -1;
         }
 
+        // Битка плавно наздоганяє руку, але не швидше за MaxMalletSpeed; її швидкість потрібна для сили удару.
         void MoveMallet(int player, Vector2 target, float dt)
         {
             var position = MalletPositions[player];
@@ -91,6 +100,7 @@ namespace IPZ.AirHockey
             MalletPositions[player] = next;
         }
 
+        // Зіткнення шайби з биткою: виштовхуємо шайбу з битки й відбиваємо з урахуванням руху самої битки.
         void CollideMallet(int player)
         {
             var offset = PuckPosition - MalletPositions[player];
@@ -103,6 +113,7 @@ namespace IPZ.AirHockey
             var normal = distance > 1e-5f ? offset / distance : (player == 0 ? Vector2.right : Vector2.left);
             PuckPosition = MalletPositions[player] + normal * reach;
 
+            // Відносна швидкість уздовж нормалі: якщо шайба вже віддаляється, відбивати не треба.
             float approach = Vector2.Dot(PuckVelocity - malletVelocities[player], normal);
             if (approach >= 0f)
                 return;
@@ -112,6 +123,7 @@ namespace IPZ.AirHockey
                 MalletHit?.Invoke(-approach);
         }
 
+        // Борти й ворота: торцеві борти відбивають шайбу всюди, крім отвору воріт; повертає номер гравця, що забив, або -1.
         int CollideTable()
         {
             var p = PuckPosition;
@@ -125,6 +137,7 @@ namespace IPZ.AirHockey
                 p.x = Mathf.Sign(p.x) * (HalfLength - PuckRadius);
             }
 
+            // Усередині воріт бічні межі вужчі — це стінки воріт.
             float side = Mathf.Abs(p.x) > HalfLength ? GoalHalfWidth - PuckRadius : HalfWidth - PuckRadius;
             if (Mathf.Abs(p.y) > side)
             {
@@ -136,12 +149,14 @@ namespace IPZ.AirHockey
             PuckPosition = p;
             PuckVelocity = v;
 
+            // Кути воріт (стійки) — точки, від яких шайба відскакує, як від маленьких круглих перешкод.
             if (inMouth)
             {
                 CollidePost(new Vector2(Mathf.Sign(p.x) * HalfLength, GoalHalfWidth));
                 CollidePost(new Vector2(Mathf.Sign(p.x) * HalfLength, -GoalHalfWidth));
             }
 
+            // Шайба повністю зайшла у праві ворота — гол забив гравець 0, у ліві — гравець 1.
             if (PuckPosition.x > HalfLength + PuckRadius)
                 return 0;
             if (PuckPosition.x < -HalfLength - PuckRadius)
@@ -149,6 +164,7 @@ namespace IPZ.AirHockey
             return -1;
         }
 
+        // Відбиття від стійки воріт (як від точки).
         void CollidePost(Vector2 post)
         {
             var offset = PuckPosition - post;
@@ -167,6 +183,7 @@ namespace IPZ.AirHockey
                 WallHit?.Invoke(-approach);
         }
 
+        // Відбиття від борту з втратою частини швидкості і звуком удару.
         void Bounce(ref float velocity)
         {
             if (Mathf.Abs(velocity) > SoundMinSpeed)
@@ -174,6 +191,7 @@ namespace IPZ.AirHockey
             velocity = -velocity * WallBounce;
         }
 
+        // Обмеження максимальної швидкості шайби, щоб гра лишалася керованою.
         void SetVelocity(Vector2 velocity) => PuckVelocity = Vector2.ClampMagnitude(velocity, MaxPuckSpeed);
     }
 }

@@ -12,9 +12,12 @@ namespace IPZ.AirHockey
     {
         static readonly int BaseMap = Shader.PropertyToID("_BaseMap");
 
+        // UDP-порт, на який трекер надсилає JPEG-кадри попереднього перегляду.
         [SerializeField] int port = 5053;
+        // Площина (quad), на якій показується зображення з камери.
         [SerializeField] Renderer screen;
 
+        // Останній отриманий кадр передається з фонового потоку в головний через lock.
         readonly object sync = new object();
         byte[] latest;
         UdpClient client;
@@ -29,6 +32,7 @@ namespace IPZ.AirHockey
             block = new MaterialPropertyBlock();
         }
 
+        // Відкриваємо UDP-сокет і запускаємо фоновий потік, що чекає кадрів, щоб не блокувати гру.
         void OnEnable()
         {
             client = new UdpClient(new IPEndPoint(IPAddress.Loopback, port));
@@ -48,6 +52,7 @@ namespace IPZ.AirHockey
 
         void OnDestroy() => Destroy(texture);
 
+        // У головному потоці забираємо найсвіжіший кадр, декодуємо JPEG у текстуру і ставимо її на екран.
         void Update()
         {
             byte[] frame;
@@ -63,6 +68,7 @@ namespace IPZ.AirHockey
             screen.SetPropertyBlock(block);
         }
 
+        // Фоновий потік: приймає пакети, поки компонент увімкнений; помилки після закриття сокета ігноруються.
         void Listen()
         {
             var remote = new IPEndPoint(IPAddress.Any, 0);

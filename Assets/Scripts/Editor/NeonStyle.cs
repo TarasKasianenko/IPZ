@@ -6,12 +6,15 @@ using UnityEngine.Rendering.Universal;
 
 namespace IPZ.Style
 {
+    // Спільний «неоновий» стиль для генераторів сцен: темне тло, bloom, світні матеріали, рамки, текст, логотип ZUT.
     public static class NeonStyle
     {
+        // Шляхи до спільних асетів: профіль постобробки і логотип.
         const string ProfilePath = "Assets/Settings/NeonVolume.asset";
         const string LogoPath = "Assets/Branding/ZutLogo.png";
         const string LogoMaterialPath = "Assets/Branding/ZutLogo.mat";
 
+        // HDR і постобробка потрібні, щоб яскраві кольори «світилися» (bloom).
         public static void SetUpCamera(Camera camera)
         {
             camera.allowHDR = true;
@@ -19,6 +22,7 @@ namespace IPZ.Style
             camera.GetUniversalAdditionalCameraData().renderPostProcessing = true;
         }
 
+        // Глобальний об'єм постобробки з ефектом bloom для всієї сцени.
         public static void AddBloom()
         {
             var volume = new GameObject("Neon Volume").AddComponent<Volume>();
@@ -26,6 +30,7 @@ namespace IPZ.Style
             volume.sharedProfile = GetProfile();
         }
 
+        // Знаходить або створює профіль і налаштовує bloom: поріг, інтенсивність, розсіювання.
         static VolumeProfile GetProfile()
         {
             var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(ProfilePath);
@@ -51,6 +56,7 @@ namespace IPZ.Style
             return profile;
         }
 
+        // Неосвітлюваний матеріал, що світиться заданим кольором (HDR-яскравість intensity).
         public static Material Glow(string folder, string name, Color color, float intensity)
         {
             var path = $"{folder}/{name}.mat";
@@ -66,6 +72,7 @@ namespace IPZ.Style
             return material;
         }
 
+        // Освітлюваний матеріал (з тінями від світла) плюс власне світіння (emission).
         public static Material GlowLit(string folder, string name, Color baseColor, Color glowColor, float intensity)
         {
             const string shader = "Universal Render Pipeline/Lit";
@@ -86,6 +93,7 @@ namespace IPZ.Style
             return material;
         }
 
+        // 3D-текст із вбудованим шрифтом; size — зручний масштаб (1 ≈ звичайний підпис).
         public static TextMesh Text(Transform parent, string name, string text, float size, Vector3 position, Color color,
             FontStyle style = FontStyle.Normal)
         {
@@ -106,6 +114,7 @@ namespace IPZ.Style
             return mesh;
         }
 
+        // Плаский прямокутник із матеріалом (лінії, смуги, екрани).
         public static GameObject GlowQuad(string name, Transform parent, Vector3 position, Vector2 size, Material material)
         {
             var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
@@ -119,6 +128,7 @@ namespace IPZ.Style
             return quad;
         }
 
+        // Прямокутна світна рамка з чотирьох смуг.
         public static void GlowFrame(string name, Transform parent, Vector3 centre, Vector2 size, float thickness, Material material)
         {
             var frame = new GameObject(name).transform;
@@ -131,6 +141,7 @@ namespace IPZ.Style
             GlowQuad("Right", frame, new Vector3(hx, 0f, 0f), new Vector2(thickness, size.y + thickness), material);
         }
 
+        // Матеріал тексту, що світиться (для великих заголовків).
         public static Material NeonText(string folder, Font font, Color color, float intensity)
         {
             var path = $"{folder}/NeonText.mat";
@@ -147,6 +158,7 @@ namespace IPZ.Style
             return material;
         }
 
+        // Темна текстура-заглушка, поки з камери ще немає кадрів.
         public static Texture2D NoSignal()
         {
             const string path = "Assets/Branding/NoSignal.png";
@@ -164,6 +176,7 @@ namespace IPZ.Style
             return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
         }
 
+        // Матеріал екрана для мініатюри камери.
         public static Material Screen(string folder)
         {
             var path = $"{folder}/CameraScreen.mat";
@@ -180,6 +193,7 @@ namespace IPZ.Style
             return material;
         }
 
+        // Логотип ZUT з прозорим тлом заданої висоти (ширина за пропорціями картинки).
         public static GameObject Logo(Transform parent, Vector3 position, float height)
         {
             var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(LogoPath);

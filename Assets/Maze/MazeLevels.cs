@@ -1,12 +1,15 @@
 namespace IPZ.Maze
 {
+    // Рівні гри «Labirynt»: кожен рівень — 11 рядків по 17 клітинок.
     public static class MazeLevels
     {
+        // Позначення клітинок: стіна, дірка (кулька провалюється), старт і фініш; крапка — вільна підлога.
         public const char Wall = '#';
         public const char Hole = 'O';
         public const char Start = 'S';
         public const char Finish = 'F';
 
+        // Рівні йдуть від простого до складного.
         public static readonly string[][] All =
         {
             new[]

@@ -3,17 +3,21 @@ using UnityEngine;
 
 namespace IPZ.AirHockey
 {
+    // Жести, які розпізнають ігри: відкрита долоня, кулак і великий палець угору.
     public enum HandGesture { None, OpenPalm, Fist, ThumbUp }
 
     /// One player's hand: palm position plus a gesture that must stay stable before it counts.
     public class PlayerHand
     {
+        // Номери потрібних точок руки в моделі MediaPipe.
         const int Wrist = 0, ThumbIp = 3, ThumbTip = 4, IndexKnuckle = 5, IndexTip = 8, MiddleKnuckle = 9, PinkyKnuckle = 17;
+        // Кінчики й середні суглоби чотирьох пальців (без великого) та точки, з яких рахується центр долоні.
         static readonly int[] FingerTips = { 8, 12, 16, 20 };
         static readonly int[] FingerMiddles = { 6, 10, 14, 18 };
         static readonly int[] PalmPoints = { Wrist, IndexKnuckle, MiddleKnuckle, 13, PinkyKnuckle };
 
         const float CameraAspect = 4f / 3f;
+        // Короткі пропадання руки (до 0.2 с) ігноруються; жест має триматися 0.15 с, щоб вважатися зміненим.
         const float LostGraceSeconds = 0.2f;
         const float GestureFlickerSeconds = 0.15f;
         // Пороги щипка (відстань між кінчиками великого й вказівного пальців, поділена на розмір долоні).
@@ -22,9 +26,11 @@ namespace IPZ.AirHockey
         const float PinchReleaseRatio = 0.42f;
 
         readonly Vector3[] points = new Vector3[HandTrackingReceiver.LandmarkCount];
+        // Слоти трекера (номери рук 0–3), з яких цей гравець бере руку.
         readonly int[] slots;
         int lastSlot = -1;
         float lastSeenAt = float.NegativeInfinity;
+        // Жест, що бачимо зараз, і коли він з'явився; стабільний жест і скільки він тримається.
         HandGesture candidate;
         float candidateSince;
         float stableSince;
@@ -42,6 +48,8 @@ namespace IPZ.AirHockey
         /// Slots are tracker hand indexes, so a single player can use a hand from either side of the frame.
         public PlayerHand(params int[] slots) => this.slots = slots;
 
+        // Щокадру: шукаємо руку (спершу ту саму, що минулого разу), рахуємо долоню, щипок і жест,
+        // а потім «стабілізуємо» жест, щоб миготіння розпізнавання не давало хибних команд.
         public void Update(HandTrackingReceiver receiver, float now)
         {
             var seen = HandGesture.None;
@@ -86,9 +94,11 @@ namespace IPZ.AirHockey
             heldSeconds = now - stableSince;
         }
 
+        // Жест тримається щонайменше seconds і ще не був «використаний» як команда.
         public bool IsHolding(HandGesture gesture, float seconds) =>
             IsPresent && Gesture == gesture && heldSeconds >= seconds && (!consumed || gesture == HandGesture.OpenPalm);
 
+        // Те саме, але без урахування «використання» (для довгого утримання, наприклад виходу в меню).
         public bool HasHeld(HandGesture gesture, float seconds) =>
             IsPresent && Gesture == gesture && heldSeconds >= seconds;
 
@@ -96,6 +106,7 @@ namespace IPZ.AirHockey
         /// An open palm is a state rather than a command, so it keeps counting.
         public void Consume() => consumed = true;
 
+        // Центр долоні — середнє зап'ястя й основ пальців (стабільніше за кінчики пальців).
         Vector2 ReadPalm()
         {
             var sum = Vector2.zero;
@@ -114,6 +125,8 @@ namespace IPZ.AirHockey
             return ratio < (IsPinching ? PinchReleaseRatio : PinchPressRatio);
         }
 
+        // Палець вважається випрямленим, якщо кінчик далі від зап'ястя, ніж середній суглоб.
+        // Усі чотири випрямлені — долоня; жоден — кулак або «великий палець угору», якщо великий відставлений і стирчить вгору.
         HandGesture Classify()
         {
             int extended = 0;

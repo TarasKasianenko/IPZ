@@ -1,3 +1,7 @@
+# Трекер рук для гри: бере кадри з однієї або двох камер, знаходить руки моделлю MediaPipe Hand Landmarker
+# (21 точка на руку) і щокадру надсилає їх у Unity по UDP у форматі JSON. Також шле JPEG-мініатюри
+# для екранів у грі й приймає команди вибору камер із меню.
+# Порти (за замовчуванням): 5052 — дані рук, 5053 — мініатюра для ігор, 5054/5055 — камери гравців 1/2, 5056 — команди.
 import argparse
 import glob
 import json
@@ -9,6 +13,7 @@ import time
 import urllib.request
 from pathlib import Path
 
+# MediaPipe намагається імпортувати аудіобібліотеку, яка тут не потрібна (і може бути відсутня).
 sys.modules["sounddevice"] = None
 
 import cv2
@@ -16,37 +21,46 @@ import mediapipe as mp
 from mediapipe.tasks.python import BaseOptions
 from mediapipe.tasks.python import vision
 
+# Бібліотека Intel RealSense необов'язкова: без неї просто не буде підтримки камер RealSense.
 try:
     import numpy as np
     import pyrealsense2 as rs
 except ImportError:
     rs = None
 
+# Модель MediaPipe завантажується один раз і зберігається поруч зі скриптом; вибір камер зберігається в cameras.json.
 MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task"
 MODEL_PATH = Path(__file__).with_name("hand_landmarker.task")
 CONFIG_PATH = Path(__file__).with_name("cameras.json")
+# Двоє гравців по дві руки; руки в пакеті йдуть у порядку: гравець 1 ліва, права, гравець 2 ліва, права.
 PLAYERS = 2
 HANDS_PER_PLAYER = 2
 SIDES = ("Left", "Right")
+# Мініатюри: ширина в пікселях, кожен другий кадр, не більше одного UDP-пакета за розміром.
 THUMBNAIL_WIDTH = 240
 THUMBNAIL_EVERY = 2
 THUMBNAIL_MAX_BYTES = 60000
+# Які системні API для камер пробувати на кожній ОС.
 CAMERA_BACKENDS = {
     "win32": ("CAP_DSHOW", "CAP_MSMF"),
     "linux": ("CAP_V4L2",),
     "darwin": ("CAP_AVFOUNDATION",),
 }
+# Налаштування камер: скільки індексів перебирати, бажаний розмір і частота кадрів, формати без кольору
+# (камери глибини, інфрачервоні), коли кадр вважається застарілим, і скільки разів пробувати прочитати кадр.
 PROBE_RANGE = 6
 CAPTURE_SIZE = (640, 480)
 CAPTURE_FPS = 30
 NON_COLOUR_FORMATS = {"Z16 ", "GREY", "Y8  ", "Y8I ", "Y12I", "Y16 "}
 STALE_AFTER = 1.0
 OPEN_ATTEMPTS = 5
+# Камери RealSense отримують «віртуальні» індекси від 100, щоб не плутатися зі звичайними; режими пробуються від найкращого.
 REALSENSE_BASE = 100
 REALSENSE_MODES = ((640, 480, 60), (640, 480, 30), (640, 480, 15), (0, 0, 0))
 REALSENSE_TIMEOUT_MS = 1000
 
 
+# Завантажує модель при першому запуску.
 def ensure_model():
     if not MODEL_PATH.exists():
         print(f"Downloading {MODEL_URL}")
@@ -54,6 +68,7 @@ def ensure_model():
     return str(MODEL_PATH)
 
 
+# Серійні номери підключених RealSense, що мають кольоровий сенсор.
 def realsense_serials():
     if rs is None:
         return []
@@ -65,6 +80,7 @@ def realsense_serials():
         return []
 
 
+# Обгортка над RealSense з тим самим інтерфейсом, що й cv2.VideoCapture (isOpened/read/release).
 class RealSenseCapture:
     def __init__(self, serial):
         self.pipeline = None
@@ -82,6 +98,7 @@ class RealSenseCapture:
                 self._keep_frame_rate(pipeline)
             break
 
+    # Вимикає пріоритет автоекспозиції, щоб у темному приміщенні камера не падала нижче 60 кадрів/с.
     @staticmethod
     def _keep_frame_rate(pipeline):
         for sensor in pipeline.get_active_profile().get_device().query_sensors():
@@ -115,6 +132,7 @@ class RealSenseCapture:
             self.pipeline = None
 
 
+# Відкриває RealSense за віртуальним індексом (100, 101, ...).
 def open_realsense(index):
     serials = realsense_serials()
     position = index - REALSENSE_BASE
@@ -124,6 +142,8 @@ def open_realsense(index):
     return cap if cap.isOpened() else None
 
 
+# Пробує відкрити камеру через доступні системні API, спершу з бажаним розміром, потім як є.
+# Камера вважається робочою, лише якщо з неї справді читаються кадри.
 def try_open_camera(index, strict=False):
     if index >= REALSENSE_BASE:
         return open_realsense(index)
@@ -147,12 +167,14 @@ def try_open_camera(index, strict=False):
     return None
 
 
+# Чотирилітерний код формату кадрів камери (за ним відсіюються камери глибини/ІЧ).
 def fourcc(cap):
     if isinstance(cap, RealSenseCapture):
         return "BGR3"
     return int(cap.get(cv2.CAP_PROP_FOURCC)).to_bytes(4, "little").decode("ascii", "replace")
 
 
+# Читає кадри з камери в окремому потоці, щоб головний цикл завжди брав найсвіжіший кадр без очікування.
 class Grabber:
     def __init__(self, cap):
         self.cap = cap
@@ -174,6 +196,7 @@ class Grabber:
         finally:
             self.cap.release()
 
+    # Найсвіжіший кадр; з wait > 0 чекає на новий кадр. Застарілий кадр не повертається.
     def get(self, wait=0.0):
         if wait > 0:
             if not self.fresh.wait(wait):
@@ -187,6 +210,7 @@ class Grabber:
         self.running = False
 
 
+# Відкриває камеру гравця 1; якщо вона не дає кольорових кадрів, бере першу робочу з інших.
 def open_camera(index):
     cap = try_open_camera(index)
     if cap is not None and fourcc(cap) in NON_COLOUR_FORMATS:
@@ -205,6 +229,7 @@ def open_camera(index):
     return Grabber(cap), index
 
 
+# У Linux RealSense створює кілька /dev/video*; їх пропускаємо, бо RealSense відкривається через власний SDK.
 def is_realsense_node(index):
     try:
         return "RealSense" in Path(f"/sys/class/video4linux/video{index}/name").read_text()
@@ -212,6 +237,7 @@ def is_realsense_node(index):
         return False
 
 
+# Список індексів камер для перебору: у Linux — наявні /dev/video*, інакше 0..PROBE_RANGE, плюс RealSense.
 def candidate_indexes():
     serials = realsense_serials()
     extra = [REALSENSE_BASE + i for i in range(len(serials))]
@@ -224,6 +250,7 @@ def candidate_indexes():
     return list(range(PROBE_RANGE)) + extra
 
 
+# Збережений вибір камер (p1, p2); p2 = -1 означає спільну камеру.
 def load_config():
     try:
         data = json.loads(CONFIG_PATH.read_text())
@@ -239,6 +266,8 @@ def save_config(p1, p2):
         print(f"Cannot save {CONFIG_PATH.name}: {e}", flush=True)
 
 
+# Камери гравців і їх перемикання. Команди з Unity приходять в іншому потоці, тому лише запам'ятовуються
+# (request), а застосовуються в головному циклі (apply_pending), щоб не закрити камеру посеред читання.
 class Cameras:
     def __init__(self, p1, p2):
         self.lock = threading.Lock()
@@ -296,6 +325,7 @@ class Cameras:
             self.p2_cap.release()
         self.p2_cap, self.p2 = None, -1
 
+    # Пошук камер у фоновому потоці (відкриття камер повільне), лише один пошук одночасно.
     def scan(self):
         with self.lock:
             if self.scanning:
@@ -321,6 +351,7 @@ class Cameras:
             self.scanning = False
         print(f"Cameras found: {self.available}", flush=True)
 
+    # Стан камер для пакета, який показує меню «Kamery» в Unity.
     def state(self):
         with self.lock:
             return {"p1": self.p1, "p2": self.p2, "available": list(self.available),
@@ -331,6 +362,7 @@ class Cameras:
         self.close_p2()
 
 
+# Потік команд від Unity: {"scan": true} — пошук камер, {"p1": n, "p2": m} — вибір камер.
 def listen_for_commands(sock, cameras):
     while True:
         try:
@@ -348,12 +380,14 @@ def listen_for_commands(sock, cameras):
             cameras.request(None if p1 is None else int(p1), None if p2 is None else int(p2))
 
 
+# MediaPipe визначає руку для невіддзеркаленого зображення; якщо кадр не віддзеркалено, міняємо ліва/права.
 def hand_label(name, mirrored):
     if mirrored:
         return name
     return {"Left": "Right", "Right": "Left"}.get(name, name)
 
 
+# Розкладає до двох рук гравця по слотах «ліва»/«права»; якщо обидві визначено однаково, друга йде в інший слот.
 def place_hands(slots, player, hands):
     for lms, label in sorted(hands, key=lambda h: h[0][0].x)[:HANDS_PER_PLAYER]:
         side = SIDES.index(label) if label in SIDES else 0
@@ -362,11 +396,13 @@ def place_hands(slots, player, hands):
         slots[player * HANDS_PER_PLAYER + side] = lms
 
 
+# Пари (точки руки, ліва/права) з результату MediaPipe.
 def labelled(result, mirrored):
     return [(lms, hand_label(cats[0].category_name, mirrored))
             for lms, cats in zip(result.hand_landmarks, result.handedness)]
 
 
+# Одна камера на двох: ліва половина кадру — гравець 1, права — гравець 2 (за положенням зап'ястя).
 def assign_shared(result, mirrored):
     halves = [[] for _ in range(PLAYERS)]
     for lms, label in labelled(result, mirrored):
@@ -377,6 +413,7 @@ def assign_shared(result, mirrored):
     return slots
 
 
+# Окрема камера в кожного: усі руки з кадру камери гравця належать йому.
 def assign_separate(results, mirrored):
     slots = [None] * (PLAYERS * HANDS_PER_PLAYER)
     for player, result in enumerate(results):
@@ -385,6 +422,7 @@ def assign_separate(results, mirrored):
     return slots
 
 
+# JSON-пакет для Unity: для кожного з чотирьох слотів — гравець, сторона, чи є рука, і точки x, y, z (0..1).
 def build_packet(slots, timestamp_ms, cameras):
     hands = []
     for i, lms in enumerate(slots):
@@ -401,6 +439,7 @@ def build_packet(slots, timestamp_ms, cameras):
     return {"t": timestamp_ms, "hands": hands, "cameras": cameras}
 
 
+# Малювання рук на мініатюрах і у вікні попереднього перегляду.
 def draw_skeleton(frame, lms, color):
     h, w = frame.shape[:2]
     pts = [(int(lm.x * w), int(lm.y * h)) for lm in lms]
@@ -411,6 +450,7 @@ def draw_skeleton(frame, lms, color):
     return pts
 
 
+# Кольори гравців у форматі BGR (OpenCV): зелений і синій ZUT.
 PLAYER_COLORS = [(62, 129, 0), (214, 98, 29)]
 
 
@@ -424,12 +464,14 @@ def draw_hands(frame, slots, players):
                     cv2.FONT_HERSHEY_SIMPLEX, 0.7, PLAYER_COLORS[player], 2)
 
 
+# Вертикальна лінія між зонами гравців.
 def draw_divider(frame):
     h, w = frame.shape[:2]
     for k in range(1, PLAYERS):
         cv2.line(frame, (w * k // PLAYERS, 0), (w * k // PLAYERS, h), (200, 200, 200), 1)
 
 
+# Центральна смуга кадру заданої частки ширини.
 def centre_strip(frame, width_share):
     h, w = frame.shape[:2]
     strip = int(w * width_share)
@@ -437,6 +479,7 @@ def centre_strip(frame, width_share):
     return frame[:, left:left + strip]
 
 
+# Дві камери поруч в одному зображенні (по центральній половині кожної), однакової висоти.
 def side_by_side(first, second):
     h = first.shape[0]
     if second.shape[0] != h:
@@ -446,6 +489,7 @@ def side_by_side(first, second):
     return joined
 
 
+# Зменшена JPEG-копія кадру по UDP; завеликі кадри пропускаються, щоб пакет не загубився.
 def send_thumbnail(sock, frame, target):
     h, w = frame.shape[:2]
     small = cv2.resize(frame, (THUMBNAIL_WIDTH, THUMBNAIL_WIDTH * h // w))
@@ -454,10 +498,13 @@ def send_thumbnail(sock, frame, target):
         sock.sendto(jpeg.tobytes(), target)
 
 
+# Кадр OpenCV (BGR) → зображення MediaPipe (RGB).
 def to_image(frame):
     return mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
 
 
+# Головний цикл: параметри командного рядка, камери, сокети, далі щокадру — розпізнавання рук,
+# розкладання по гравцях, надсилання пакета, мініатюри й (за --show) вікно попереднього перегляду.
 def main():
     parser = argparse.ArgumentParser(description="MediaPipe hand tracker -> Unity over UDP")
     parser.add_argument("--camera", type=int, default=None, help="player 1 camera, default from cameras.json or 0")
@@ -477,6 +524,7 @@ def main():
     model = ensure_model()
     mirrored = not args.no_mirror
 
+    # Детектор рук MediaPipe у режимі відео (використовує попередні кадри для стабільності).
     def make_landmarker(hands):
         return vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
             base_options=BaseOptions(model_asset_path=model),
@@ -484,6 +532,7 @@ def main():
             num_hands=hands,
         ))
 
+    # Кадр віддзеркалюється, як у дзеркалі: рука вправо — точка вправо на екрані.
     def read(grabber, wait=0.0):
         frame = grabber.get(wait)
         if frame is None:
@@ -505,6 +554,7 @@ def main():
     start = time.monotonic()
     print(f"Sending to udp://{args.host}:{args.port}, commands on {args.port + 4}, Ctrl+C to stop", flush=True)
 
+    # Перший детектор шукає до 4 рук (на спільній камері), другий — до 2 рук на камері гравця 2.
     with make_landmarker(PLAYERS * HANDS_PER_PLAYER) as first_landmarker, \
             make_landmarker(HANDS_PER_PLAYER) as second_landmarker:
         try:
@@ -517,6 +567,7 @@ def main():
                 first_result = first_landmarker.detect_for_video(to_image(first), timestamp_ms)
 
                 second = read(cameras.p2_cap) if cameras.p2_cap is not None else None
+                # Немає другої камери — руки ділимо за половинами першого кадру.
                 if second is None:
                     slots = assign_shared(first_result, mirrored)
                 else:

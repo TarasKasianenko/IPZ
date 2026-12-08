@@ -2,10 +2,14 @@ using UnityEngine;
 
 namespace IPZ.Interaction
 {
+    // Кнопка «змінити колір» для демо-сцени взаємодії: кожне натискання фарбує вибраний
+    // (останній узятий рукою) об'єкт у наступний колір палітри, а сама кнопка показує колір, який буде далі.
     [RequireComponent(typeof(PushButton))]
     public class ColorCycler : MonoBehaviour
     {
+        // Об'єкт, який фарбується, якщо рукою ще нічого не брали.
         [SerializeField] Grabbable defaultTarget;
+        // Кольори, що перебираються по колу.
         [SerializeField] Color[] palette =
         {
             new Color(0.95f, 0.3f, 0.25f),
@@ -16,14 +20,17 @@ namespace IPZ.Interaction
         };
 
         PushButton button;
+        // Індекс кольору, який буде застосовано наступним натисканням.
         int next;
 
+        // На старті кришка кнопки показує перший колір палітри.
         void Start()
         {
             button = GetComponent<PushButton>();
             button.SetCapColor(palette[next]);
         }
 
+        // Викликається подією onPressed кнопки: фарбує ціль і зсуває індекс по колу.
         public void Next()
         {
             var target = Grabbable.Selected != null ? Grabbable.Selected : defaultTarget;

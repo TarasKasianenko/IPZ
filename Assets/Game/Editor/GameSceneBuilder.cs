@@ -15,13 +15,16 @@ namespace IPZ.AirHockey
     {
         const string ScenePath = "Assets/Game/Game.unity";
         const string ArtFolder = "Assets/Game/Art";
+        // Центр стола по вертикалі (місце зверху лишається для рахунку) і товщина дерев'яної рамки.
         const float CentreY = -0.9f;
         const float FrameThickness = 0.55f;
 
 
         static Font font;
 
+        // Пункт меню редактора Unity: IPZ → Rebuild Game Scene. Також викликається з GeneratedScenes.
         [MenuItem("IPZ/Rebuild Game Scene")]
+        // Створює матеріали й текстури, камеру, світло, стіл, битки, шайбу, інтерфейс, логіку гри і зберігає сцену.
         public static void Build()
         {
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
@@ -146,6 +149,7 @@ namespace IPZ.AirHockey
             AssetDatabase.SaveAssets();
         }
 
+        // Ортографічна камера над столом (без перспективи, як вид зверху).
         static Camera BuildCamera()
         {
             var go = new GameObject("Main Camera") { tag = "MainCamera" };
@@ -159,6 +163,7 @@ namespace IPZ.AirHockey
             return camera;
         }
 
+        // Ігрове поле з розміткою, дерев'яна рамка-борт і світні ворота в кольорах гравців.
         static void BuildTable(Material surface, Material wood, Material slot, Material[] glow)
         {
             var table = new GameObject("Table").transform;
@@ -188,6 +193,7 @@ namespace IPZ.AirHockey
             }
         }
 
+        // Мініатюра з камери трекера в рамці.
         static Renderer BuildThumbnail(Material screen, Material wood, Material glow)
         {
             var position = new Vector3(9.15f, 4.78f, -1f);
@@ -196,6 +202,7 @@ namespace IPZ.AirHockey
             return MakeQuad("Camera View", null, position, new Vector2(2.5f, 1.875f), screen).GetComponent<Renderer>();
         }
 
+        // Битка: широкий диск і ручка зверху.
         static Transform MakeMallet(string name, Material body, Material knob)
         {
             var mallet = MakeDisc(name, null, AirHockeyPhysics.MalletRadius, -0.4f, body);
@@ -227,6 +234,7 @@ namespace IPZ.AirHockey
             return root;
         }
 
+        // Прості будівельні цеглинки сцени: блок (куб) і плаский прямокутник (quad) без колайдерів.
         static void MakeBlock(string name, Transform parent, Vector3 position, Vector3 size, Material material)
         {
             var block = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -259,6 +267,7 @@ namespace IPZ.AirHockey
             child.localScale = new Vector3(1f / scale.x, 1f / scale.y, 1f);
         }
 
+        // 3D-текст (TextMesh) зі вбудованим шрифтом Unity.
         static TextMesh MakeText(Transform parent, string name, string text, float size, Vector3 position, Color color,
             FontStyle style = FontStyle.Normal)
         {
@@ -279,6 +288,7 @@ namespace IPZ.AirHockey
             return mesh;
         }
 
+        // Малює текстуру стола: темне поле з тонкими світними лініями розмітки (центр, кола, зони воріт).
         static Texture2D PaintTable(int width, int height)
         {
             var texture = new Texture2D(width, height, TextureFormat.RGBA32, false);
@@ -322,6 +332,7 @@ namespace IPZ.AirHockey
             }
         }
 
+        // Зберігає згенеровану текстуру як PNG-асет, щоб сцена могла на неї посилатися.
         static Texture2D SaveTexture(string name, Texture2D texture)
         {
             var path = $"{ArtFolder}/{name}.png";
@@ -336,6 +347,7 @@ namespace IPZ.AirHockey
             return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
         }
 
+        // Знаходить або створює матеріал-асет із потрібним шейдером, кольором і текстурою.
         static Material GetMaterial(string name, string shader, Color color, Texture texture)
         {
             var path = $"{ArtFolder}/{name}.mat";
@@ -354,6 +366,7 @@ namespace IPZ.AirHockey
             return material;
         }
 
+        // Напівпрозорий варіант матеріалу (для спалаху гола й панелі повідомлень).
         static Material GetTransparent(string name, string shader, Color color)
         {
             var material = GetMaterial(name, shader, color, null);
@@ -369,6 +382,7 @@ namespace IPZ.AirHockey
             return material;
         }
 
+        // Додає сцену в Build Settings, щоб її можна було завантажити з меню.
         static void AddToBuildSettings()
         {
             var scenes = EditorBuildSettings.scenes.ToList();

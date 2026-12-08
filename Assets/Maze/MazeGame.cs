@@ -6,9 +6,13 @@ using UnityEngine.SceneManagement;
 
 namespace IPZ.Maze
 {
+    // Гра «Labirynt» для двох: гравці разом нахиляють дошку з лабіринтом, щоб докотити кульку до мети.
+    // Гравець 1 рухом руки вгору-вниз нахиляє дошку по осі Y, гравець 2 вліво-вправо — по осі X.
+    // Кулька котиться за власною простою фізикою (без Unity Physics), обминаючи дірки.
     [RequireComponent(typeof(HandTrackingReceiver), typeof(GameAudio))]
     public class MazeGame : MonoBehaviour
     {
+        // Ключі налаштувань з лобі, назва сцени меню й розміри елементів лабіринту (у клітинках).
         const string PlayersKey = "ipz.players";
         const string SoundKey = "ipz.sound";
         const string LobbyScene = "Lobby";
@@ -18,6 +22,7 @@ namespace IPZ.Maze
         const float HoleRadius = 0.42f;
         const float FinishRadius = 0.4f;
 
+        // Стани гри: очікування, відлік, гра, падіння в дірку, рівень пройдено, пауза, усі рівні пройдено.
         enum State { Waiting, Countdown, Playing, Falling, LevelDone, Paused, Finished }
 
         [Header("Scene")]
@@ -32,6 +37,7 @@ namespace IPZ.Maze
         [SerializeField] TextMesh yLabel;
         [SerializeField] TextMesh xLabel;
         [SerializeField] GameObject messagePanel;
+        // Індикатори нахилу по осях, щоб кожен гравець бачив свій вклад.
         [SerializeField] Transform yMarker;
         [SerializeField] Transform xMarker;
         [SerializeField] float markerRange = 2f;
@@ -45,12 +51,14 @@ namespace IPZ.Maze
         [SerializeField] Material startMaterial;
 
         [Header("Tilt")]
+        // Максимальний нахил дошки (градуси), який зсув руки дає повний нахил, мертва зона біля центру й плавність.
         [SerializeField] float maxTilt = 12f;
         [SerializeField] float handRange = 0.14f;
         [SerializeField] float deadZone = 0.12f;
         [SerializeField] float tiltSharpness = 8f;
 
         [Header("Ball")]
+        // Фізика кульки: «гравітація» вздовж нахилу, згасання швидкості, обмеження швидкості, відскок від стін, притягання дірки.
         [SerializeField] float gravity = 24f;
         [SerializeField] float damping = 0.7f;
         [SerializeField] float maxSpeed = 7f;
@@ -58,6 +66,7 @@ namespace IPZ.Maze
         [SerializeField] float holePull = 10f;
 
         [Header("Flow")]
+        // Тривалості жестів і пауз між станами.
         [SerializeField] float readySeconds = 0.6f;
         [SerializeField] float commandSeconds = 1f;
         [SerializeField] float menuSeconds = 3f;
@@ -65,6 +74,7 @@ namespace IPZ.Maze
         [SerializeField] float fallSeconds = 0.8f;
         [SerializeField] float levelDoneSeconds = 2f;
 
+        // Центри дірок поточного рівня; точки «нуля» рук гравців і їхня готовність.
         readonly List<Vector2> holes = new List<Vector2>();
         readonly Vector2[] anchors = new Vector2[2];
         readonly bool[] ready = new bool[2];
@@ -73,6 +83,7 @@ namespace IPZ.Maze
         GameAudio gameAudio;
         PlayerHand[] hands;
         Transform levelRoot;
+        // Сітка стін поточного рівня, розміри, старт, фініш, стан кульки й дошки.
         bool[,] walls;
         int cols, rows;
         Vector2 start, finish;
@@ -86,6 +97,7 @@ namespace IPZ.Maze
 
         public int LevelCount => MazeLevels.All.Length;
 
+        // Налаштування з лобі, руки гравців (в одиночному режимі одна рука керує обома осями) і перший рівень.
         void Awake()
         {
             receiver = GetComponent<HandTrackingReceiver>();
@@ -104,6 +116,7 @@ namespace IPZ.Maze
             EnterWaiting();
         }
 
+        // Щокадру: руки, вихід у меню, логіка стану, плавний нахил дошки до бажаного й оновлення інтерфейсу.
         void Update()
         {
             float now = Time.unscaledTime;
@@ -138,6 +151,7 @@ namespace IPZ.Maze
             UpdateView();
         }
 
+        // Будує рівень із текстового плану MazeLevels: підлога, стіни-куби, диски дірок, старту й фінішу.
         public void BuildLevel(int index)
         {
             level = index;
@@ -187,6 +201,7 @@ namespace IPZ.Maze
             ResetBall();
         }
 
+        // Кулька повертається на старт нерухомою й повного розміру.
         void ResetBall()
         {
             position = start;
@@ -195,6 +210,7 @@ namespace IPZ.Maze
             PlaceBall(-BallRadius);
         }
 
+        // Очікування готовності гравців.
         void EnterWaiting()
         {
             SetState(State.Waiting);
@@ -202,6 +218,7 @@ namespace IPZ.Maze
             ResetBall();
         }
 
+        // Вихід у меню: довго тримати кулак під час очікування або паузи.
         bool WantsMenu()
         {
             if (state != State.Waiting && state != State.Paused)
@@ -212,6 +229,7 @@ namespace IPZ.Maze
             return false;
         }
 
+        // Новий стан; поточні жести «гасяться», щоб не спрацювати повторно.
         void SetState(State next)
         {
             state = next;
@@ -220,6 +238,7 @@ namespace IPZ.Maze
                 hand.Consume();
         }
 
+        // Кожен гравець показує відкриту долоню; її положення стає «нулем» нахилу. Пробіл — гра з клавіатури.
         void UpdateWaiting()
         {
             bool allReady = true;
@@ -241,6 +260,7 @@ namespace IPZ.Maze
             }
         }
 
+        // Відлік перед стартом рівня.
         void StartCountdown()
         {
             lastTick = -1;
@@ -260,6 +280,7 @@ namespace IPZ.Maze
                 SetState(State.Playing);
         }
 
+        // Гра: йде час, кулак — пауза; рухаємо кульку й перевіряємо дірки та фініш.
         void UpdatePlaying(float dt)
         {
             elapsed += dt;
@@ -282,6 +303,7 @@ namespace IPZ.Maze
 
             foreach (var hole in holes)
             {
+                // Кулька провалилася, коли її центр зайшов досить глибоко в дірку.
                 if ((position - hole).magnitude < HoleRadius - BallRadius * 0.35f)
                 {
                     fallFrom = position;
@@ -300,6 +322,7 @@ namespace IPZ.Maze
             }
         }
 
+        // Анімація падіння: кулька з'їжджає до центру дірки, зменшується й опускається, потім знову на старт.
         void UpdateFalling()
         {
             float t = Mathf.Clamp01(stateTime / fallSeconds);
@@ -313,6 +336,7 @@ namespace IPZ.Maze
             }
         }
 
+        // Після паузи — наступний рівень.
         void UpdateLevelDone()
         {
             if (stateTime < levelDoneSeconds)
@@ -321,6 +345,7 @@ namespace IPZ.Maze
             StartCountdown();
         }
 
+        // Великий палець угору або P — продовжити.
         void UpdatePaused()
         {
             foreach (var hand in hands)
@@ -335,6 +360,7 @@ namespace IPZ.Maze
                 SetState(State.Playing);
         }
 
+        // Усі рівні пройдено: великий палець — заново з першого рівня, кулак — меню.
         void UpdateFinished()
         {
             bool again = Input.GetKeyDown(KeyCode.Space);
@@ -355,6 +381,7 @@ namespace IPZ.Maze
             StartCountdown();
         }
 
+        // Бажаний нахил з рук (-1..1 по кожній осі); стрілки/WASD перекривають руку для гри без трекера.
         Vector2 ReadInput()
         {
             var result = Vector2.zero;
@@ -379,6 +406,7 @@ namespace IPZ.Maze
             return result;
         }
 
+        // Зсув долоні гравця від його «нуля», поділений на handRange, з мертвою зоною.
         Vector2 Axis(int player, bool useX, bool useY)
         {
             var hand = hands[player];
@@ -388,12 +416,15 @@ namespace IPZ.Maze
             return new Vector2(useX ? Shape(offset.x) : 0f, useY ? Shape(offset.y) : 0f);
         }
 
+        // Мертва зона: малі рухи руки ігноруються, далі нахил росте лінійно до 1.
         float Shape(float value)
         {
             float magnitude = Mathf.Clamp01((Mathf.Abs(value) - deadZone) / (1f - deadZone));
             return Mathf.Sign(value) * magnitude;
         }
 
+        // Інтегруємо рух кульки дрібними кроками (~4 мс), щоб вона не проходила крізь стіни.
+        // Прискорення = синус нахилу × гравітація + притягання до дірки, якщо кулька над нею.
         void StepBall(float dt)
         {
             int steps = Mathf.Clamp(Mathf.CeilToInt(dt / 0.004f), 1, 24);
@@ -418,6 +449,7 @@ namespace IPZ.Maze
             }
         }
 
+        // Перевіряємо дев'ять клітинок навколо кульки: від стіни кулька виштовхується по нормалі і відскакує.
         void CollideWalls()
         {
             var cell = ToCell(position);
@@ -452,16 +484,20 @@ namespace IPZ.Maze
             }
         }
 
+        // Усе за межами карти теж вважається стіною.
         bool IsWall(int c, int r) => c < 0 || r < 0 || c >= cols || r >= rows || walls[c, r];
 
+        // Перетворення між координатами дошки й номерами клітинок (рядки рахуються зверху вниз).
         Vector2Int ToCell(Vector2 p) => new Vector2Int(
             Mathf.RoundToInt(p.x / Cell + (cols - 1) * 0.5f),
             Mathf.RoundToInt((rows - 1) * 0.5f - p.y / Cell));
 
         Vector2 CellCentre(int c, int r) => new Vector2((c - (cols - 1) * 0.5f) * Cell, ((rows - 1) * 0.5f - r) * Cell);
 
+        // Кулька лежить на дошці: z від'ємне, бо дошка «дивиться» на камеру.
         void PlaceBall(float z) => ball.localPosition = new Vector3(position.x, position.y, z);
 
+        // Інтерфейс: рівень, час, падіння, маркери нахилу та центральне повідомлення залежно від стану.
         void UpdateView()
         {
             levelText.text = $"Poziom {level + 1}/{LevelCount}";
@@ -508,6 +544,7 @@ namespace IPZ.Maze
             hintText.text = state == State.Playing ? LostHandText() : "";
         }
 
+        // Хто з гравців готовий.
         string ReadinessText()
         {
             var text = "";
@@ -520,6 +557,7 @@ namespace IPZ.Maze
             return text;
         }
 
+        // Підказка, якщо трекер загубив руку гравця.
         string LostHandText()
         {
             var text = "";
@@ -531,6 +569,7 @@ namespace IPZ.Maze
             return text;
         }
 
+        // Створює простий об'єкт рівня без колайдера (зіткнення рахуються вручну) і без тіней.
         Transform Primitive(PrimitiveType type, string name, Vector3 position, Material material)
         {
             var go = GameObject.CreatePrimitive(type);
@@ -544,6 +583,7 @@ namespace IPZ.Maze
             return go.transform;
         }
 
+        // Плаский диск (дуже низький циліндр), повернутий до камери: дірки, старт і фініш.
         void Disc(string name, Vector2 centre, float radius, float z, Material material)
         {
             var disc = Primitive(PrimitiveType.Cylinder, name, new Vector3(centre.x, centre.y, z), material);
@@ -551,6 +591,7 @@ namespace IPZ.Maze
             disc.localScale = new Vector3(radius * 2f, 0.002f, radius * 2f);
         }
 
+        // У редакторі (коли рівень будується без Play Mode) потрібне DestroyImmediate, у грі — Destroy.
         static void Remove(Object target)
         {
             if (Application.isPlaying)

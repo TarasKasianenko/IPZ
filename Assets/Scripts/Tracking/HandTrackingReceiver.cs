@@ -8,6 +8,7 @@ using UnityEngine;
 
 namespace IPZ.Tracking
 {
+    // Структури JSON-пакета, який трекер надсилає по UDP кожен кадр: час, руки та стан камер.
     [Serializable]
     class HandPacket
     {
@@ -17,6 +18,7 @@ namespace IPZ.Tracking
     }
 
     [Serializable]
+    // Які камери вибрані для гравців 1 і 2 (-1 — спільна камера), які доступні, чи йде пошук і помилка.
     public class CameraState
     {
         public int p1;
@@ -27,6 +29,7 @@ namespace IPZ.Tracking
     }
 
     [Serializable]
+    // Одна рука: гравець, сторона (ліва/права), чи видно її, і 21 точка як плаский масив x, y, z.
     class HandData
     {
         public int player;
@@ -35,6 +38,8 @@ namespace IPZ.Tracking
         public float[] points;
     }
 
+    // Приймає дані рук від трекера по UDP у фоновому потоці й віддає грі найсвіжіший стан.
+    // Руки нумеруються 0..3: 0–1 — ліва й права рука гравця 1, 2–3 — гравця 2.
     public class HandTrackingReceiver : MonoBehaviour
     {
         public const int LandmarkCount = 21;
@@ -42,7 +47,9 @@ namespace IPZ.Tracking
         public const int HandsPerPlayer = 2;
         public const int HandCount = PlayerCount * HandsPerPlayer;
 
+        // Порт, на який трекер шле дані рук.
         [SerializeField] int port = 5052;
+        // Дані, старші за це, вважаються застарілими (трекер завис або вимкнувся).
         [SerializeField] float staleAfterSeconds = 0.5f;
 
         readonly object sync = new object();
@@ -54,9 +61,11 @@ namespace IPZ.Tracking
         Thread thread;
         volatile bool running;
 
+        // Номер гравця й сторона руки за її індексом.
         public static int PlayerOf(int hand) => hand / HandsPerPlayer;
         public static bool IsLeft(int hand) => hand % HandsPerPlayer == 0;
 
+        // Чи надходять свіжі дані від трекера.
         public bool IsReceiving
         {
             get
@@ -66,6 +75,7 @@ namespace IPZ.Tracking
             }
         }
 
+        // Копіює 21 точку руки в result. Повертає false, якщо руки не видно або дані застарілі.
         public bool TryGetHand(int hand, Vector3[] result)
         {
             if (result == null || result.Length < LandmarkCount)
@@ -82,11 +92,13 @@ namespace IPZ.Tracking
                     return false;
 
                 for (int i = 0; i < LandmarkCount; i++)
+                    // У кадрі камери y росте вниз, а в Unity вгору, тому y перевертаємо.
                     result[i] = new Vector3(h.points[i * 3], 1f - h.points[i * 3 + 1], h.points[i * 3 + 2]);
                 return true;
             }
         }
 
+        // Стан камер з останнього пакета (null, якщо трекер мовчить).
         public CameraState Cameras
         {
             get
@@ -96,6 +108,7 @@ namespace IPZ.Tracking
             }
         }
 
+        // Команди трекеру (JSON по UDP на порт + 4): вибрати камери для гравців або пошукати нові камери.
         public void SelectCameras(int p1, int p2) => SendCommand($"{{\"p1\":{p1},\"p2\":{p2}}}");
 
         public void ScanCameras() => SendCommand("{\"scan\":true}");
@@ -116,6 +129,7 @@ namespace IPZ.Tracking
 
         bool IsReceivingUnlocked() => latest != null && clock.Elapsed.TotalSeconds - latestAt < staleAfterSeconds;
 
+        // Відкриваємо сокет і запускаємо фоновий потік прийому.
         void OnEnable()
         {
             client = new UdpClient(new IPEndPoint(IPAddress.Loopback, port));
@@ -124,6 +138,7 @@ namespace IPZ.Tracking
             thread.Start();
         }
 
+        // Зупиняємо потік і закриваємо сокети, щоб порт звільнився для наступної сцени.
         void OnDisable()
         {
             running = false;
@@ -135,6 +150,7 @@ namespace IPZ.Tracking
             commands = null;
         }
 
+        // Фоновий потік: розбирає кожен пакет із JSON і запам'ятовує його разом із часом отримання.
         void Listen()
         {
             var remote = new IPEndPoint(IPAddress.Any, 0);

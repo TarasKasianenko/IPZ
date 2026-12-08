@@ -8,22 +8,28 @@ namespace IPZ.Lobby
     [RequireComponent(typeof(HandTrackingReceiver))]
     public class HandPointer : MonoBehaviour
     {
+        // У якому порядку шукати руку для вказівника: спершу руки гравця 1, потім гравця 2.
         static readonly int[] HandPriority = { 1, 0, 3, 2 };
+        // Номери точок MediaPipe: зап'ястя, кінчик великого, кінчик вказівного, основа середнього пальця.
         const int Wrist = 0, ThumbTip = 4, IndexTip = 8, MiddleKnuckle = 9;
 
         [SerializeField, Tooltip("Share of the camera frame on each side that maps past the screen edge, so edges are easy to reach.")]
         float edgeMargin = 0.15f;
+        // Згладжування руху курсора (більше — швидше реагує, менше — плавніше, але з запізненням).
         [SerializeField] float smoothing = 18f;
+        // Пороги щипка відносно розміру долоні: натиснути нижче першого, відпустити вище другого (гістерезис).
         [SerializeField] float pinchPressRatio = 0.28f;
         [SerializeField] float pinchReleaseRatio = 0.42f;
         [SerializeField, Tooltip("Keeps the pointer alive through brief detection dropouts.")]
         float lostHandGraceSeconds = 0.2f;
+        // Пропорції кадру камери трекера, щоб відстані по x і y були порівнянними.
         [SerializeField] float cameraAspect = 4f / 3f;
 
         readonly Vector3[] points = new Vector3[HandTrackingReceiver.LandmarkCount];
         HandTrackingReceiver receiver;
         float lastSeenAt = float.NegativeInfinity;
         bool hasPosition;
+        // Рука, яка зараз керує курсором; поки її видно, інші руки не перехоплюють керування.
         int activeHand;
 
         /// Pointer position, 0..1 on both axes, with the origin at the bottom left.
@@ -41,6 +47,7 @@ namespace IPZ.Lobby
             Application.runInBackground = true;
         }
 
+        // Є рука — оновлюємо позицію й щипок; руку загублено надовго — курсор зникає.
         void Update()
         {
             if (TryReadFirstHand())
@@ -58,6 +65,7 @@ namespace IPZ.Lobby
             }
         }
 
+        // Спершу тримаємося поточної руки, інакше беремо першу видиму за пріоритетом.
         bool TryReadFirstHand()
         {
             if (IsVisible && receiver.TryGetHand(activeHand, points))
@@ -73,6 +81,7 @@ namespace IPZ.Lobby
             return false;
         }
 
+        // Курсор — точка між великим і вказівним пальцями, розтягнута від країв кадру й згладжена.
         void UpdatePosition()
         {
             var between = (points[ThumbTip] + points[IndexTip]) * 0.5f;
@@ -83,6 +92,7 @@ namespace IPZ.Lobby
             hasPosition = true;
         }
 
+        // Щипок = великий і вказівний близько відносно розміру долоні (тож не залежить від відстані до камери).
         void UpdatePinch()
         {
             float handSize = Distance(points[Wrist], points[MiddleKnuckle]);
@@ -93,6 +103,7 @@ namespace IPZ.Lobby
             IsPressing = ratio < (IsPressing ? pinchReleaseRatio : pinchPressRatio);
         }
 
+        // Краї кадру (edgeMargin) відображаються за межі екрана, щоб до кнопок біля країв легко дотягтися.
         float Remap(float value) => Mathf.Clamp01((value - edgeMargin) / (1f - 2f * edgeMargin));
 
         // Landmarks are normalised per axis, so x is stretched back to the camera's proportions.

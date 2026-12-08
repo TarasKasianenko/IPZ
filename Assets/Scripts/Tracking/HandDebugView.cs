@@ -2,9 +2,12 @@ using UnityEngine;
 
 namespace IPZ.Tracking
 {
+    // Налагоджувальний показ рук: для кожної з чотирьох рук малює 21 точку-кульку й «кістки» між ними,
+    // у кольорі гравця. Також перетворює координати трекера у світові (ToWorld) для інших компонентів.
     [RequireComponent(typeof(HandTrackingReceiver))]
     public class HandDebugView : MonoBehaviour
     {
+        // Пари номерів точок, з'єднаних лініями: великий палець, вказівний, середній, безіменний, мізинець і долоня.
         static readonly int[] Connections =
         {
             0, 1, 1, 2, 2, 3, 3, 4,
@@ -14,6 +17,7 @@ namespace IPZ.Tracking
             13, 17, 0, 17, 17, 18, 18, 19, 19, 20,
         };
 
+        // Розмір прямокутника у світі, на який розтягується кадр камери (0..1 по кожній осі).
         [SerializeField] Vector2 areaSize = new Vector2(16f, 9f);
         [SerializeField] float pointSize = 0.25f;
         [SerializeField] float lineWidth = 0.08f;
@@ -27,6 +31,7 @@ namespace IPZ.Tracking
         Transform[][] markers;
         LineRenderer[][] lines;
 
+        // Заздалегідь створюємо кульки й лінії для всіх рук і ховаємо їх, доки руку не видно.
         void Awake()
         {
             receiver = GetComponent<HandTrackingReceiver>();
@@ -73,6 +78,7 @@ namespace IPZ.Tracking
             }
         }
 
+        // Щокадру показуємо лише видимі руки й переставляємо їхні точки та лінії.
         void Update()
         {
             for (int h = 0; h < roots.Length; h++)
@@ -93,8 +99,10 @@ namespace IPZ.Tracking
             }
         }
 
+        // Точка трекера (0..1) → світові координати з урахуванням положення цього об'єкта.
         public Vector3 ToWorld(Vector3 normalized) => transform.TransformPoint(ToLocal(normalized));
 
+        // Центр кадру (0.5, 0.5) стає нулем; глибина z масштабується так само, як x.
         Vector3 ToLocal(Vector3 p) => new Vector3((p.x - 0.5f) * areaSize.x, (p.y - 0.5f) * areaSize.y, p.z * areaSize.x);
     }
 }

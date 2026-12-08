@@ -8,11 +8,13 @@ namespace IPZ.AirHockey
     [RequireComponent(typeof(HandTrackingReceiver), typeof(GameAudio))]
     public class AirHockeyGame : MonoBehaviour
     {
+        // Ключі налаштувань, спільні з лобі, і назва сцени меню.
         const string PlayersKey = "ipz.players";
         const string SoundKey = "ipz.sound";
         const string LobbyScene = "Lobby";
         static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
 
+        // Стани матчу: очікування готовності, відлік, гра, пауза після гола, пауза, кінець.
         enum State { Waiting, Countdown, Playing, GoalPause, Paused, GameOver }
 
         [Header("Scene")]
@@ -28,33 +30,40 @@ namespace IPZ.AirHockey
         [SerializeField] TextMesh hintText;
         [SerializeField] GameObject messagePanel;
         [SerializeField] Renderer flash;
+        // Де у світі центр стола, і яку ширину сцени камера має показувати завжди.
         [SerializeField] Vector2 tableCentre = new Vector2(0f, -0.9f);
         [SerializeField] float viewHalfWidth = 10.7f;
 
         [Header("Match")]
+        // Матч до 7 голів або 3 хвилини.
         [SerializeField] int winningScore = 7;
         [SerializeField] float matchSeconds = 180f;
         [SerializeField] float countdownSeconds = 3f;
         [SerializeField] float goalPauseSeconds = 1.2f;
 
         [Header("Gestures")]
+        // Скільки тримати жест: готовність/відновлення, команда (пауза), вихід у меню.
         [SerializeField] float readySeconds = 0.6f;
         [SerializeField] float commandSeconds = 1f;
         [SerializeField] float menuSeconds = 3f;
 
         [Header("Hand to table")]
         [SerializeField, Tooltip("Table units per camera frame width.")]
+        // Підсилення руху руки: зсув руки на весь кадр камери переміщує битку на стільки одиниць стола.
         float gainX = 25f;
         [SerializeField, Tooltip("Table units per camera frame height.")]
         float gainY = 20f;
 
         [Header("Computer")]
+        // Швидкість битки комп'ютера в режимі одного гравця.
         [SerializeField] float computerSpeed = 11f;
 
         readonly AirHockeyPhysics physics = new AirHockeyPhysics();
         readonly int[] score = new int[2];
         readonly bool[] ready = new bool[2];
+        // Точки, де гравці тримали відкриту долоню на старті: від них рахується зсув руки (центр «зони керування»).
         readonly Vector2[] anchors = new Vector2[2];
+        // Куди кожен гравець зараз тягне свою битку.
         readonly Vector2[] targets = new Vector2[2];
 
         HandTrackingReceiver receiver;
@@ -66,11 +75,14 @@ namespace IPZ.AirHockey
         int humanPlayers;
         float timeLeft, stateTime, flashLevel;
         int lastTick;
+        // З якого боку з'явиться шайба після гола (на половині того, хто пропустив).
         int respawnSide;
         bool newMatchCountdown;
 
+        // В одиночному режимі другою биткою керує комп'ютер.
         bool HasComputer => humanPlayers == 1;
 
+        // Читаємо налаштування з лобі, створюємо руки гравців, підключаємо звуки ударів і підганяємо камеру.
         void Awake()
         {
             receiver = GetComponent<HandTrackingReceiver>();
@@ -80,6 +92,7 @@ namespace IPZ.AirHockey
             AudioListener.volume = PlayerPrefs.GetInt(SoundKey, 1) == 1 ? 1f : 0f;
 
             humanPlayers = Mathf.Clamp(PlayerPrefs.GetInt(PlayersKey, 2), 1, 2);
+            // Гравець 1 — ліві слоти трекера (0–1), гравець 2 — праві (2–3); один гравець може грати будь-якою рукою.
             hands = HasComputer
                 ? new[] { new PlayerHand(1, 0, 3, 2) }
                 : new[] { new PlayerHand(1, 0), new PlayerHand(3, 2) };
@@ -89,10 +102,12 @@ namespace IPZ.AirHockey
 
             namesText.text = HasComputer ? "Gracz 1                    Komputer" : "Gracz 1                    Gracz 2";
             float needed = viewHalfWidth / gameCamera.aspect;
+            // На вузьких екранах камера віддаляється, щоб весь стіл поміщався по ширині.
             gameCamera.orthographicSize = Mathf.Max(gameCamera.orthographicSize, needed);
             EnterWaiting();
         }
 
+        // Щокадру: оновлюємо руки, перевіряємо вихід у меню, виконуємо логіку поточного стану, рухаємо стіл і малюємо.
         void Update()
         {
             float now = Time.unscaledTime;
@@ -124,6 +139,7 @@ namespace IPZ.AirHockey
             UpdateView(dt);
         }
 
+        // Вихід у меню: тримати кулак кілька секунд, коли гра чекає або на паузі.
         bool WantsMenu()
         {
             if (state != State.Waiting && state != State.Paused)
@@ -134,6 +150,7 @@ namespace IPZ.AirHockey
             return false;
         }
 
+        // Перехід у новий стан; поточні жести «гасяться», щоб не спрацювати двічі.
         void SetState(State next)
         {
             state = next;
@@ -142,6 +159,7 @@ namespace IPZ.AirHockey
                 hand.Consume();
         }
 
+        // Новий матч: нульовий рахунок, повний час, битки вдома, шайба в центрі.
         void EnterWaiting()
         {
             SetState(State.Waiting);
@@ -153,6 +171,8 @@ namespace IPZ.AirHockey
             PlacePuck(Vector2.zero);
         }
 
+        // Очікування: гравці показують відкриті долоні. Старт, коли всі тримають долоню,
+        // або коли всі вже були готові й хтось стиснув кулак (зручно, якщо рука вже в позиції).
         void UpdateWaiting()
         {
             bool allOpen = true;
@@ -180,6 +200,7 @@ namespace IPZ.AirHockey
                 StartCountdown(true);
         }
 
+        // Зворотний відлік 3-2-1 перед стартом або після паузи.
         void StartCountdown(bool newMatch)
         {
             newMatchCountdown = newMatch;
@@ -187,6 +208,7 @@ namespace IPZ.AirHockey
             SetState(State.Countdown);
         }
 
+        // Тік на кожну нову секунду відліку, потім гра.
         void UpdateCountdown()
         {
             int tick = Mathf.CeilToInt(countdownSeconds - stateTime);
@@ -199,6 +221,7 @@ namespace IPZ.AirHockey
                 SetState(State.Playing);
         }
 
+        // Гра: йде час матчу; кулак на секунду ставить паузу.
         void UpdatePlaying(float dt)
         {
             timeLeft -= dt;
@@ -219,6 +242,7 @@ namespace IPZ.AirHockey
             }
         }
 
+        // Коротка пауза після гола, потім шайба з'являється на половині того, хто пропустив.
         void UpdateGoalPause()
         {
             if (stateTime < goalPauseSeconds)
@@ -228,6 +252,7 @@ namespace IPZ.AirHockey
             SetState(State.Playing);
         }
 
+        // Пауза: великий палець угору — продовжити з відліком.
         void UpdatePaused()
         {
             foreach (var hand in hands)
@@ -240,6 +265,7 @@ namespace IPZ.AirHockey
             }
         }
 
+        // Кінець матчу: великий палець — новий матч, кулак — меню.
         void UpdateGameOver()
         {
             foreach (var hand in hands)
@@ -257,6 +283,8 @@ namespace IPZ.AirHockey
             }
         }
 
+        // Переводимо руки в цілі для биток (зсув від стартової точки долоні) і крокуємо фізику.
+        // Шайба рухається лише під час гри; битки можна пробувати й під час відліку.
         void StepTable(float dt)
         {
             if (state != State.Waiting)
@@ -276,8 +304,11 @@ namespace IPZ.AirHockey
                 OnGoal(scorer);
         }
 
+        // Зсув долоні в кадрі камери → зсув битки на столі.
         Vector2 Scale(Vector2 handOffset) => new Vector2(handOffset.x * gainX, handOffset.y * gainY);
 
+        // Простий суперник: якщо шайба на його половині й не летить на нього надто швидко — атакує її,
+        // інакше стоїть біля своїх воріт навпроти шайби.
         Vector2 ComputerTarget(float dt)
         {
             var puckPosition = physics.PuckPosition;
@@ -289,6 +320,7 @@ namespace IPZ.AirHockey
             return Vector2.MoveTowards(current, wanted, computerSpeed * dt);
         }
 
+        // Гол: очко, спалах кольором гравця, звук; шайба ховається до наступного розіграшу.
         void OnGoal(int scorer)
         {
             score[scorer]++;
@@ -304,12 +336,14 @@ namespace IPZ.AirHockey
                 SetState(State.GoalPause);
         }
 
+        // Свисток і екран переможця.
         void EndMatch()
         {
             gameAudio.PlayWhistle();
             SetState(State.GameOver);
         }
 
+        // Ставить шайбу й очищає її слід, щоб він не тягнувся через увесь стіл.
         void PlacePuck(Vector2 position)
         {
             physics.PlacePuck(position);
@@ -320,8 +354,10 @@ namespace IPZ.AirHockey
 
         void HidePuck() => puck.gameObject.SetActive(false);
 
+        // Координати стола → світові координати сцени.
         Vector3 ToWorld(Vector2 position, float z) => new Vector3(position.x + tableCentre.x, position.y + tableCentre.y, z);
 
+        // Малювання: положення шайби й биток, рахунок, таймер і спалах після гола, що поступово згасає.
         void UpdateView(float dt)
         {
             if (puck.gameObject.activeSelf)
@@ -344,6 +380,7 @@ namespace IPZ.AirHockey
             UpdateMessages();
         }
 
+        // Тексти центральної панелі й підказок залежно від стану матчу.
         void UpdateMessages()
         {
             string message = "", detail = "";
@@ -378,6 +415,7 @@ namespace IPZ.AirHockey
             hintText.text = LostHandText();
         }
 
+        // Хто з гравців уже готовий.
         string ReadinessText()
         {
             var text = "";
@@ -390,6 +428,7 @@ namespace IPZ.AirHockey
             return text;
         }
 
+        // Хто переміг (або нічия за часом).
         string WinnerText()
         {
             if (score[0] == score[1])
@@ -399,6 +438,7 @@ namespace IPZ.AirHockey
             return HasComputer ? "Wygrywa Komputer!" : "Wygrywa Gracz 2!";
         }
 
+        // Підказка, якщо трекер загубив руку гравця під час гри.
         string LostHandText()
         {
             if (state != State.Playing && state != State.Countdown)
