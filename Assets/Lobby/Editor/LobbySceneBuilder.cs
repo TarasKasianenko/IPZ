@@ -16,60 +16,25 @@ namespace IPZ.Lobby
         const string ScenePath = "Assets/Lobby/Lobby.unity";
         const string MaterialFolder = "Assets/Lobby/Materials";
 
-        struct Skin
+        static readonly (string text, MenuAction action, bool primary)[] Items =
         {
-            public string Name;
-            public Color Left, Right;
-
-            public Skin(string name, int left, int right)
-            {
-                Name = name;
-                Left = Hex(left);
-                Right = Hex(right);
-            }
-
-            public Color Accent => Color.Lerp(Left, Right, 0.5f);
-        }
-
-        static readonly Skin Blue = new Skin("ZutBlue", 0x4A8BF2, 0x1449B8);
-        static readonly Skin Navy = new Skin("ZutNavy", 0x1858B0, 0x012A5E);
-        static readonly Skin Green = new Skin("ZutGreen", 0x1FAE5E, 0x006430);
-        static readonly Skin Red = new Skin("ZutRed", 0xFF3A3A, 0xB5000C);
-        static readonly Skin Brand = new Skin("ZutBrand", 0x00A04C, 0x1449B8);
-
-        static readonly (string text, string caption, MenuAction action, Skin skin, float width, float labelSize)[] TopRow =
-        {
-            ("Graj", "LOSOWA GRA", MenuAction.PlayRandom, Brand, 0f, 1.25f),
-            ("Air Hockey", "GRA 1", MenuAction.Play, Blue, 0f, 0.9f),
-            ("Labirynt", "GRA 2", MenuAction.PlayMaze, Green, 0f, 0.9f),
-            ("Kółko i krzyżyk", "GRA 3", MenuAction.PlayTicTacToe, Navy, 0f, 0.72f),
-            ("Proca", "GRA 4", MenuAction.PlaySlingshot, Red, 0f, 0.9f),
-            ("Kosmos", "GRA 5", MenuAction.PlayShooter, Blue, 0f, 0.9f),
+            ("Gra 1: Air Hockey", MenuAction.Play, true),
+            ("Gra 2: Labirynt", MenuAction.PlayMaze, true),
+            ("Gracze: 2", MenuAction.Players, false),
+            ("Gracz 1: kamera —", MenuAction.CameraP1Next, false),
+            ("Gracz 2: kamera —", MenuAction.CameraP2Next, false),
+            ("Jak grać", MenuAction.HowToPlay, false),
+            ("Test dłoni", MenuAction.HandCheck, false),
+            ("Kamery", MenuAction.Cameras, false),
+            ("Dźwięk: włączony", MenuAction.Sound, false),
+            ("Pełny ekran", MenuAction.Fullscreen, false),
+            ("O projekcie", MenuAction.About, false),
+            ("Wyjście", MenuAction.Quit, false),
         };
-        static readonly float[] GameColumnsX = { -5.27f, 0f, 5.27f };
-        static readonly float[] GameRowsY = { 2.15f, 0.05f };
-
-        static readonly (string text, MenuAction action, Skin skin)[] Options =
-        {
-            ("Gracze: 2", MenuAction.Players, Blue),
-            ("Jak grać", MenuAction.HowToPlay, Navy),
-            ("Test dłoni", MenuAction.HandCheck, Green),
-            ("Kamery", MenuAction.Cameras, Navy),
-            ("Dźwięk: wł.", MenuAction.Sound, Navy),
-            ("Pełny ekran", MenuAction.Fullscreen, Blue),
-            ("O projekcie", MenuAction.About, Navy),
-            ("Wyjście", MenuAction.Quit, Red),
-        };
-
-        const float SocketMargin = 0.16f;
-        static readonly Vector3 GameSize = new Vector3(5f, 1.85f, 0.45f);
-        static readonly Vector3 OptionSize = new Vector3(3.4f, 1f, 0.4f);
-        static readonly float[] OptionRowsY = { -1.85f, -3.2f };
-        static readonly float[] OptionColumnsX = { -5.925f, -1.975f, 1.975f, 5.925f };
 
         static Font font;
-        static Material panelMaterial, floorMaterial, cursorMaterial, screenMaterial, frameMaterial;
-        static Material rimMaterial, greenGlow, blueGlow, fillMaterial;
+        static Material buttonMaterial, panelMaterial, floorMaterial, cursorMaterial, screenMaterial, frameMaterial;
+        static Material rimMaterial, greenGlow, blueGlow;
 
         [MenuItem("IPZ/Rebuild Lobby Scene")]
         public static void Build()
@@ -78,6 +43,7 @@ namespace IPZ.Lobby
                 return;
 
             font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            buttonMaterial = GetMaterial("Button", ZutColors.Deep, 0.25f);
             panelMaterial = GetMaterial("Panel", ZutColors.Deep, 0.2f);
             floorMaterial = GetMaterial("Floor", ZutColors.Night, 0.2f);
             cursorMaterial = NeonStyle.Glow(MaterialFolder, "Cursor", Color.white, 1f);
@@ -86,8 +52,6 @@ namespace IPZ.Lobby
             blueGlow = NeonStyle.Glow(MaterialFolder, "GlowBlue", ZutColors.Blue, 2f);
             screenMaterial = NeonStyle.Screen(MaterialFolder);
             frameMaterial = GetMaterial("CameraFrame", ZutColors.Night, 0.1f);
-            PillArt.Reset();
-            fillMaterial = NeonStyle.Glow(MaterialFolder, "DepthFill", ZutColors.Green, 2.5f);
 
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             RenderSettings.ambientMode = AmbientMode.Flat;
@@ -113,27 +77,36 @@ namespace IPZ.Lobby
             NeonStyle.GlowQuad("Underline Green", menuRoot.transform, new Vector3(-1.8f, 3.98f, 0f), new Vector2(5.35f, 0.07f), greenGlow);
             NeonStyle.GlowQuad("Underline Blue", menuRoot.transform, new Vector3(3.6f, 3.98f, 0f), new Vector2(5.35f, 0.07f), blueGlow);
             var status = MakeText(menuRoot.transform, "Status", "", 1f, new Vector3(0f, 3.5f, 0f), Color.white);
-            var hint = "Wskaż przycisk palcem i pchnij dłoń w stronę kamery, aż przycisk wciśnie się do końca.";
-            MakeText(menuRoot.transform, "Hint", hint, 0.8f, new Vector3(0f, -5.0f, 0f), ZutColors.Muted);
+            var hint = "Złącz palce, aby nacisnąć. Trzymaj złączone i przesuwaj, aby przewijać.";
+            MakeText(menuRoot.transform, "Hint", hint, 0.8f, new Vector3(0f, -5.25f, 0f), ZutColors.Muted);
             var toast = MakeText(menuRoot.transform, "Toast", "", 0.8f, new Vector3(0f, 2.4f, -1.5f), ZutColors.Red);
 
-            var console = BuildConsole(menuRoot.transform, out var buttons);
+            var wheel = new GameObject("Wheel").transform;
+            wheel.SetParent(menuRoot.transform);
+            wheel.localPosition = new Vector3(0f, -0.6f, 0f);
+            var buttons = Items.Select(i => MakeButton(wheel, i.text, i.action, i.primary, new Vector3(5.8f, 1.05f, 0.5f), 1.02f)).ToArray();
 
             var panel = BuildPanel(menuRoot.transform, out var infoTitle, out var infoBody, out var back);
             BuildCameraPanel(menuRoot.transform, cameraSettings);
 
-            var cursor = BuildCursor(menuRoot.transform);
+            var cursor = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            cursor.name = "HandCursor";
+            cursor.transform.SetParent(menuRoot.transform);
+            cursor.transform.localScale = Vector3.one * 0.28f;
+            Object.DestroyImmediate(cursor.GetComponent<Collider>());
+            cursor.GetComponent<Renderer>().sharedMaterial = cursorMaterial;
+            cursor.SetActive(false);
 
             var so = new SerializedObject(lobby);
             so.FindProperty("menuCamera").objectReferenceValue = camera;
-            so.FindProperty("console").objectReferenceValue = console;
+            so.FindProperty("wheel").objectReferenceValue = wheel;
             so.FindProperty("backButton").objectReferenceValue = back;
             so.FindProperty("infoPanel").objectReferenceValue = panel;
             so.FindProperty("infoTitle").objectReferenceValue = infoTitle;
             so.FindProperty("infoBody").objectReferenceValue = infoBody;
             so.FindProperty("statusText").objectReferenceValue = status;
             so.FindProperty("toastText").objectReferenceValue = toast;
-            so.FindProperty("cursor").objectReferenceValue = cursor;
+            so.FindProperty("cursor").objectReferenceValue = cursor.GetComponent<Renderer>();
             var list = so.FindProperty("items");
             list.arraySize = buttons.Length;
             for (int i = 0; i < buttons.Length; i++)
@@ -157,59 +130,6 @@ namespace IPZ.Lobby
             NeonStyle.SetUpCamera(camera);
             go.AddComponent<AudioListener>();
             return camera;
-        }
-
-        static GameObject BuildConsole(Transform parent, out MenuButton3D[] buttons)
-        {
-            var console = new GameObject("Console");
-            console.transform.SetParent(parent, false);
-
-            var list = new System.Collections.Generic.List<MenuButton3D>();
-            for (int i = 0; i < TopRow.Length; i++)
-            {
-                var top = TopRow[i];
-                var button = MakeButton(console.transform, top.text, top.action, top.skin, GameSize, top.labelSize, 0.4f, top.caption);
-                button.transform.localPosition = new Vector3(GameColumnsX[i % GameColumnsX.Length], GameRowsY[i / GameColumnsX.Length], 0f);
-                list.Add(button);
-            }
-            for (int i = 0; i < Options.Length; i++)
-            {
-                int row = i / OptionColumnsX.Length, column = i % OptionColumnsX.Length;
-                var option = MakeButton(console.transform, Options[i].text, Options[i].action, Options[i].skin, OptionSize, 0.66f);
-                option.transform.localPosition = new Vector3(OptionColumnsX[column], OptionRowsY[row], 0f);
-                list.Add(option);
-            }
-            buttons = list.ToArray();
-            return console;
-        }
-
-        static DepthCursor BuildCursor(Transform parent)
-        {
-            var root = new GameObject("HandCursor");
-            root.transform.SetParent(parent);
-
-            var dot = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            dot.name = "Dot";
-            Object.DestroyImmediate(dot.GetComponent<Collider>());
-            dot.transform.SetParent(root.transform, false);
-            dot.transform.localScale = Vector3.one * 0.16f;
-            dot.GetComponent<Renderer>().sharedMaterial = cursorMaterial;
-
-            var ring = new GameObject("Ring");
-            ring.transform.SetParent(root.transform, false);
-            var filter = ring.AddComponent<MeshFilter>();
-            var ringRenderer = ring.AddComponent<MeshRenderer>();
-            ringRenderer.sharedMaterial = cursorMaterial;
-            ringRenderer.shadowCastingMode = ShadowCastingMode.Off;
-
-            var cursor = root.AddComponent<DepthCursor>();
-            var so = new SerializedObject(cursor);
-            so.FindProperty("dot").objectReferenceValue = dot.GetComponent<Renderer>();
-            so.FindProperty("ring").objectReferenceValue = filter;
-            so.ApplyModifiedPropertiesWithoutUndo();
-
-            root.SetActive(false);
-            return cursor;
         }
 
         static void BuildEnvironment(Transform parent)
@@ -271,18 +191,9 @@ namespace IPZ.Lobby
 
         enum Blending { Opaque, Additive, Alpha }
 
-        static Material PillMaterial(string name, Texture2D texture, Color color, Blending blending)
+        static Material UnlitMaterial(string name, Blending blending)
         {
-            var material = UnlitMaterial(name, blending, PillArt.Folder);
-            material.SetTexture("_BaseMap", texture);
-            material.SetColor("_BaseColor", color);
-            EditorUtility.SetDirty(material);
-            return material;
-        }
-
-        static Material UnlitMaterial(string name, Blending blending, string folder = MaterialFolder)
-        {
-            var path = $"{folder}/{name}.mat";
+            var path = $"{MaterialFolder}/{name}.mat";
             var material = AssetDatabase.LoadAssetAtPath<Material>(path);
             if (material == null || material.shader.name != "Universal Render Pipeline/Unlit")
             {
@@ -328,8 +239,8 @@ namespace IPZ.Lobby
             NeonStyle.GlowQuad("Title Line", panel.transform, new Vector3(0f, 2.58f, -0.17f), new Vector2(5f, 0.05f), greenGlow);
             body = MakeText(panel.transform, "Body", "", 0.76f, new Vector3(0f, 0.05f, -0.2f), Color.white);
 
-            back = MakeButton(panel.transform, "Wstecz", MenuAction.Back, Navy, new Vector3(4f, 0.9f, 0.4f), 0.85f);
-            back.transform.localPosition = new Vector3(0f, -3.05f, -0.42f);
+            back = MakeButton(panel.transform, "Wstecz", MenuAction.Back, true, new Vector3(4f, 0.9f, 0.4f));
+            back.transform.localPosition = new Vector3(0f, -3.05f, -0.35f);
             return panel;
         }
 
@@ -348,16 +259,16 @@ namespace IPZ.Lobby
             board.GetComponent<Renderer>().sharedMaterial = panelMaterial;
 
             MakeText(panel.transform, "Title", "Kamery", 1.3f, new Vector3(-6.2f, 3.3f, -0.2f), Color.white, FontStyle.Bold);
-            var back = MakeButton(panel.transform, "Wstecz", MenuAction.Back, Navy, new Vector3(2.8f, 0.8f, 0.4f), 0.75f);
-            back.transform.localPosition = new Vector3(6.6f, 3.3f, -0.42f);
+            var back = MakeButton(panel.transform, "Wstecz", MenuAction.Back, true, new Vector3(2.8f, 0.8f, 0.4f), 0.9f);
+            back.transform.localPosition = new Vector3(6.6f, 3.3f, -0.35f);
 
             var p1 = BuildCameraColumn(panel.transform, -4.2f, "Gracz 1", ZutColors.Player(0), 5054,
                 MenuAction.CameraP1Prev, MenuAction.CameraP1Next, out var p1Screen, out var p1Label, out _);
             var p2 = BuildCameraColumn(panel.transform, 4.2f, "Gracz 2", ZutColors.Player(1), 5055,
                 MenuAction.CameraP2Prev, MenuAction.CameraP2Next, out var p2Screen, out var p2Label, out var p2Placeholder);
 
-            var scan = MakeButton(panel.transform, "Szukaj kamer", MenuAction.CameraScan, Green, new Vector3(3.6f, 0.75f, 0.4f), 0.7f);
-            scan.transform.localPosition = new Vector3(0f, -2.85f, -0.42f);
+            var scan = MakeButton(panel.transform, "Szukaj kamer", MenuAction.CameraScan, false, new Vector3(3.6f, 0.75f, 0.4f), 0.85f);
+            scan.transform.localPosition = new Vector3(0f, -2.85f, -0.35f);
 
             var status = MakeText(panel.transform, "Status", "", 0.8f, new Vector3(0f, 3.3f, -0.2f), Color.white);
 
@@ -414,105 +325,55 @@ namespace IPZ.Lobby
 
             placeholder = MakeText(column, "Placeholder", "", 0.8f, new Vector3(0f, 0.35f, -0.35f), ZutColors.Muted);
 
-            var left = MakeButton(column, "<", prev, Blue, new Vector3(1.2f, 0.75f, 0.4f), 0.9f);
-            left.transform.localPosition = new Vector3(-1.9f, -1.8f, -0.42f);
-            var right = MakeButton(column, ">", next, Blue, new Vector3(1.2f, 0.75f, 0.4f), 0.9f);
-            right.transform.localPosition = new Vector3(1.9f, -1.8f, -0.42f);
+            var left = MakeButton(column, "<", prev, false, new Vector3(1f, 0.75f, 0.4f), 1f);
+            left.transform.localPosition = new Vector3(-1.9f, -1.8f, -0.35f);
+            var right = MakeButton(column, ">", next, false, new Vector3(1f, 0.75f, 0.4f), 1f);
+            right.transform.localPosition = new Vector3(1.9f, -1.8f, -0.35f);
             label = MakeText(column, "Selected", "", 0.9f, new Vector3(0f, -1.8f, -0.3f), Color.white);
             return new[] { left, right };
         }
 
-        static MenuButton3D MakeButton(Transform parent, string text, MenuAction action, Skin skin, Vector3 size,
-            float labelSize = 1.25f, float travel = 0.3f, string caption = null)
+        static MenuButton3D MakeButton(Transform parent, string text, MenuAction action, bool primary, Vector3 size,
+            float labelSize = 1.25f)
         {
             var root = new GameObject(text);
             root.transform.SetParent(parent, false);
-            var pill = new Vector2(size.x, size.y);
-            float lift = size.y * 0.09f;
 
-            var collider = root.AddComponent<BoxCollider>();
-            collider.center = new Vector3(0f, lift * 0.5f, -travel * 0.5f);
-            collider.size = new Vector3(size.x, size.y + lift, travel + 0.05f);
+            var visual = new GameObject("Visual").transform;
+            visual.SetParent(root.transform, false);
 
-            var shade = skin.Accent * 0.42f;
-            shade.a = 1f;
-            var glow = skin.Accent * 0.55f;
-            glow.a = 1f;
-            var faceMaterial = PillMaterial($"{skin.Name}_{PillArt.Key(pill)}", PillArt.Face(skin.Name, pill, skin.Left, skin.Right),
-                Color.white, Blending.Alpha);
-            var baseMaterial = PillMaterial($"{skin.Name}Base_{PillArt.Key(pill)}", PillArt.Shape(pill), shade, Blending.Alpha);
-            var haloMaterial = PillMaterial($"{skin.Name}Halo_{PillArt.Key(pill)}", PillArt.Halo(pill), glow, Blending.Additive);
+            var body = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            body.name = "Body";
+            body.transform.SetParent(visual, false);
+            body.transform.localScale = size;
+            var renderer = body.GetComponent<Renderer>();
+            renderer.sharedMaterial = buttonMaterial;
 
-            float margin = PillArt.HaloMargin(pill);
-            var halo = PillQuad("Halo", root.transform, new Vector3(0f, -lift * 0.6f, 0.02f),
-                pill + Vector2.one * (2f * margin), haloMaterial, -1);
-            PillQuad("Base", root.transform, Vector3.zero, pill, baseMaterial, 0);
-
-            float gaugeY = -size.y * 0.5f - 0.16f;
-            float gaugeWidth = size.x - size.y;
-            var track = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            track.name = "Depth Track";
-            Object.DestroyImmediate(track.GetComponent<Collider>());
-            track.transform.SetParent(root.transform, false);
-            track.transform.localPosition = new Vector3(0f, gaugeY, 0.005f);
-            track.transform.localScale = new Vector3(gaugeWidth, 0.04f, 1f);
-            track.GetComponent<Renderer>().sharedMaterial = frameMaterial;
-            var fill = NeonStyle.GlowQuad("Depth Fill", root.transform, new Vector3(-gaugeWidth * 0.5f, gaugeY, 0f),
-                new Vector2(0f, 0.06f), fillMaterial);
-            fill.GetComponent<Renderer>().enabled = false;
-
-            var face = new GameObject("Face").transform;
-            face.SetParent(root.transform, false);
-            face.localPosition = new Vector3(0f, lift, -0.01f - travel);
-            var surface = PillQuad("Surface", face, Vector3.zero, pill, faceMaterial, 1);
-
-            var labelY = caption == null ? 0f : -size.y * 0.12f;
-            var shadow = MakeText(face, "Label Shadow", text.ToUpperInvariant(), labelSize,
-                new Vector3(0.025f * labelSize, labelY - 0.035f * labelSize, -0.015f), new Color(0f, 0f, 0f, 0.35f), FontStyle.Bold);
-            shadow.GetComponent<MeshRenderer>().sortingOrder = 2;
-            var label = MakeText(face, "Label", text.ToUpperInvariant(), labelSize, new Vector3(0f, labelY, -0.02f), Color.white,
-                FontStyle.Bold);
-            label.GetComponent<MeshRenderer>().sortingOrder = 3;
-            if (caption != null)
-            {
-                var captionText = MakeText(face, "Caption", caption, 0.62f, new Vector3(0f, size.y * 0.27f, -0.02f),
-                    new Color(1f, 1f, 1f, 0.8f), FontStyle.Bold);
-                captionText.GetComponent<MeshRenderer>().sortingOrder = 3;
-            }
+            var label = MakeText(visual, "Label", text, labelSize, new Vector3(0f, 0f, -size.z * 0.5f - 0.03f), Color.white,
+                primary ? FontStyle.Bold : FontStyle.Normal);
+            NeonStyle.GlowFrame("Glow", visual, new Vector3(0f, 0f, -size.z * 0.5f - 0.01f), new Vector2(size.x, size.y), 0.06f, rimMaterial);
+            var glow = visual.Find("Glow").GetComponentsInChildren<Renderer>();
 
             var button = root.AddComponent<MenuButton3D>();
             var so = new SerializedObject(button);
             so.FindProperty("action").enumValueIndex = (int)action;
-            so.FindProperty("face").objectReferenceValue = face;
-            so.FindProperty("faceRenderer").objectReferenceValue = surface;
-            so.FindProperty("haloRenderer").objectReferenceValue = halo;
-            so.FindProperty("accent").colorValue = skin.Accent;
+            so.FindProperty("visual").objectReferenceValue = visual;
+            so.FindProperty("body").objectReferenceValue = renderer;
             so.FindProperty("label").objectReferenceValue = label;
-            so.FindProperty("labelShadow").objectReferenceValue = shadow;
-            so.FindProperty("travel").floatValue = travel;
-            so.FindProperty("lift").floatValue = lift;
-            so.FindProperty("depthFill").objectReferenceValue = fill.transform;
-            so.FindProperty("depthFillWidth").floatValue = gaugeWidth;
+            var glowList = so.FindProperty("glow");
+            glowList.arraySize = glow.Length;
+            for (int i = 0; i < glow.Length; i++)
+                glowList.GetArrayElementAtIndex(i).objectReferenceValue = glow[i];
+            if (primary)
+            {
+                so.FindProperty("color").colorValue = ZutColors.Green;
+                so.FindProperty("hoverColor").colorValue = Color.Lerp(ZutColors.Green, Color.white, 0.18f);
+                so.FindProperty("pressedColor").colorValue = ZutColors.Navy;
+                so.FindProperty("glowColor").colorValue = ZutColors.Green;
+            }
             so.ApplyModifiedPropertiesWithoutUndo();
             return button;
         }
-
-        static Renderer PillQuad(string name, Transform parent, Vector3 position, Vector2 size, Material material, int order)
-        {
-            var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            quad.name = name;
-            Object.DestroyImmediate(quad.GetComponent<Collider>());
-            quad.transform.SetParent(parent, false);
-            quad.transform.localPosition = position;
-            quad.transform.localScale = new Vector3(size.x, size.y, 1f);
-            var renderer = quad.GetComponent<Renderer>();
-            renderer.sharedMaterial = material;
-            renderer.shadowCastingMode = ShadowCastingMode.Off;
-            renderer.sortingOrder = order;
-            return renderer;
-        }
-
-        static Color Hex(int rgb) => new Color(((rgb >> 16) & 0xFF) / 255f, ((rgb >> 8) & 0xFF) / 255f, (rgb & 0xFF) / 255f);
 
         static TextMesh MakeText(Transform parent, string name, string text, float size, Vector3 position, Color color,
             FontStyle style = FontStyle.Normal)

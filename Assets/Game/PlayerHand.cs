@@ -8,7 +8,7 @@ namespace IPZ.AirHockey
     /// One player's hand: palm position plus a gesture that must stay stable before it counts.
     public class PlayerHand
     {
-        const int Wrist = 0, ThumbIp = 3, ThumbTip = 4, IndexKnuckle = 5, IndexTip = 8, MiddleKnuckle = 9, PinkyKnuckle = 17;
+        const int Wrist = 0, ThumbIp = 3, ThumbTip = 4, IndexKnuckle = 5, MiddleKnuckle = 9, PinkyKnuckle = 17;
         static readonly int[] FingerTips = { 8, 12, 16, 20 };
         static readonly int[] FingerMiddles = { 6, 10, 14, 18 };
         static readonly int[] PalmPoints = { Wrist, IndexKnuckle, MiddleKnuckle, 13, PinkyKnuckle };
@@ -16,8 +16,6 @@ namespace IPZ.AirHockey
         const float CameraAspect = 4f / 3f;
         const float LostGraceSeconds = 0.2f;
         const float GestureFlickerSeconds = 0.15f;
-        const float PinchGrab = 0.35f;
-        const float PinchRelease = 0.5f;
 
         readonly Vector3[] points = new Vector3[HandTrackingReceiver.LandmarkCount];
         readonly int[] slots;
@@ -32,8 +30,6 @@ namespace IPZ.AirHockey
         public bool IsPresent { get; private set; }
         public Vector2 Palm { get; private set; }
         public HandGesture Gesture { get; private set; }
-        public Vector2 PinchPoint { get; private set; }
-        public bool IsPinching { get; private set; }
 
         /// Slots are tracker hand indexes, so a single player can use a hand from either side of the frame.
         public PlayerHand(params int[] slots) => this.slots = slots;
@@ -57,14 +53,11 @@ namespace IPZ.AirHockey
                 lastSeenAt = now;
                 IsPresent = true;
                 Palm = ReadPalm();
-                PinchPoint = ((Vector2)points[ThumbTip] + (Vector2)points[IndexTip]) * 0.5f;
-                IsPinching = ReadPinch();
                 seen = Classify();
             }
             else if (now - lastSeenAt > LostGraceSeconds)
             {
                 IsPresent = false;
-                IsPinching = false;
             }
 
             if (seen != candidate)
@@ -98,16 +91,6 @@ namespace IPZ.AirHockey
             foreach (int i in PalmPoints)
                 sum += (Vector2)points[i];
             return sum / PalmPoints.Length;
-        }
-
-        bool ReadPinch()
-        {
-            float size = Distance(Wrist, MiddleKnuckle);
-            if (size < 1e-4f)
-                return IsPinching;
-            float gap = Distance(ThumbTip, IndexTip) / size;
-            bool indexOut = Distance(IndexTip, Wrist) > Distance(IndexKnuckle, Wrist) * 1.1f;
-            return indexOut && gap < (IsPinching ? PinchRelease : PinchGrab);
         }
 
         HandGesture Classify()

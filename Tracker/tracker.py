@@ -1,7 +1,6 @@
 import argparse
 import glob
 import json
-import math
 import re
 import socket
 import sys
@@ -46,17 +45,6 @@ OPEN_ATTEMPTS = 5
 REALSENSE_BASE = 100
 REALSENSE_MODES = ((640, 480, 60), (640, 480, 30), (640, 480, 15), (0, 0, 0))
 REALSENSE_TIMEOUT_MS = 1000
-DEPTH_RANGE = (0.15, 3.0)
-DEPTH_WINDOW = 4
-DEPTH_MIN_SAMPLES = 6
-DEPTH_PERCENTILE = 30
-INDEX_TIP = 8
-DEPTH_LANDMARKS = (5, 6, 7, 8, 9)
-PALM_LANDMARKS = (0, 5, 9, 13, 17)
-TRACK_MEMORY = 0.4
-TRACK_MAX_JUMP = 0.35
-DUPLICATE_DISTANCE = 0.25
-SHARED_MARGIN = 0.08
 
 
 def ensure_model():
@@ -80,29 +68,19 @@ def realsense_serials():
 class RealSenseCapture:
     def __init__(self, serial):
         self.pipeline = None
-        self.align = None
-        self.depth_scale = 0.0
-        self.depth = None
         for width, height, fps in REALSENSE_MODES:
-            for with_depth in (True, False):
-                config = rs.config()
-                config.enable_device(serial)
-                config.enable_stream(rs.stream.color, width, height, rs.format.bgr8, fps)
-                if with_depth:
-                    config.enable_stream(rs.stream.depth, width, height, rs.format.z16, fps)
-                pipeline = rs.pipeline()
-                try:
-                    profile = pipeline.start(config)
-                except RuntimeError:
-                    continue
-                self.pipeline = pipeline
-                if with_depth:
-                    self.align = rs.align(rs.stream.color)
-                    self.depth_scale = profile.get_device().first_depth_sensor().get_depth_scale()
-                if fps >= 60:
-                    self._keep_frame_rate(pipeline)
-                print(f"RealSense {serial}: colour {width}x{height}@{fps}, depth {'on' if with_depth else 'off'}", flush=True)
-                return
+            config = rs.config()
+            config.enable_device(serial)
+            config.enable_stream(rs.stream.color, width, height, rs.format.bgr8, fps)
+            pipeline = rs.pipeline()
+            try:
+                pipeline.start(config)
+            except RuntimeError:
+                continue
+            self.pipeline = pipeline
+            if fps >= 60:
+                self._keep_frame_rate(pipeline)
+            break
 
     @staticmethod
     def _keep_frame_rate(pipeline):
@@ -121,15 +99,11 @@ class RealSenseCapture:
             return False, None
         try:
             ok, frames = self.pipeline.try_wait_for_frames(REALSENSE_TIMEOUT_MS)
-            if ok and self.align is not None:
-                frames = self.align.process(frames)
         except RuntimeError:
             return False, None
         colour = frames.get_color_frame() if ok else None
         if not colour:
             return False, None
-        depth = frames.get_depth_frame() if self.align is not None else None
-        self.depth = np.asanyarray(depth.get_data()).astype(np.float32) * self.depth_scale if depth else None
         return True, np.asanyarray(colour.get_data()).copy()
 
     def release(self):
@@ -182,8 +156,8 @@ def fourcc(cap):
 class Grabber:
     def __init__(self, cap):
         self.cap = cap
-        self.latest = None
-        self.depth = None
+        self.frame = None
+        self.stamp = 0.0
         self.fresh = threading.Event()
         self.running = True
         threading.Thread(target=self._run, daemon=True).start()
@@ -195,7 +169,7 @@ class Grabber:
                 if not ok:
                     time.sleep(0.05)
                     continue
-                self.latest = (frame, getattr(self.cap, "depth", None), time.monotonic())
+                self.frame, self.stamp = frame, time.monotonic()
                 self.fresh.set()
         finally:
             self.cap.release()
@@ -205,12 +179,9 @@ class Grabber:
             if not self.fresh.wait(wait):
                 return None
             self.fresh.clear()
-        latest = self.latest
-        if latest is None or time.monotonic() - latest[2] > STALE_AFTER:
-            self.depth = None
+        if self.frame is None or time.monotonic() - self.stamp > STALE_AFTER:
             return None
-        self.depth = latest[1]
-        return latest[0]
+        return self.frame
 
     def release(self):
         self.running = False
@@ -383,111 +354,38 @@ def hand_label(name, mirrored):
     return {"Left": "Right", "Right": "Left"}.get(name, name)
 
 
-class Hand:
-    def __init__(self, lms, label, score, aspect):
-        self.lms = lms
-        self.label = label
-        self.score = score
-        self.aspect = aspect
-        self.x = sum(lms[i].x for i in PALM_LANDMARKS) / len(PALM_LANDMARKS)
-        y = sum(lms[i].y for i in PALM_LANDMARKS) / len(PALM_LANDMARKS)
-        self.centre = (self.x * aspect, y)
-        self.size = math.hypot((lms[0].x - lms[9].x) * aspect, lms[0].y - lms[9].y)
+def place_hands(slots, player, hands):
+    for lms, label in sorted(hands, key=lambda h: h[0][0].x)[:HANDS_PER_PLAYER]:
+        side = SIDES.index(label) if label in SIDES else 0
+        if slots[player * HANDS_PER_PLAYER + side] is not None:
+            side = 1 - side
+        slots[player * HANDS_PER_PLAYER + side] = lms
 
 
-def landmark_gap(first, second):
-    return sum(math.hypot((a.x - b.x) * first.aspect, a.y - b.y) for a, b in zip(first.lms, second.lms)) / len(first.lms)
+def labelled(result, mirrored):
+    return [(lms, hand_label(cats[0].category_name, mirrored))
+            for lms, cats in zip(result.hand_landmarks, result.handedness)]
 
 
-def detected_hands(result, mirrored, aspect):
-    hands = [Hand(lms, hand_label(cats[0].category_name, mirrored), cats[0].score, aspect)
-             for lms, cats in zip(result.hand_landmarks, result.handedness)]
-    kept = []
-    for hand in sorted(hands, key=lambda h: -h.score):
-        if all(landmark_gap(hand, other) > DUPLICATE_DISTANCE * max(hand.size, other.size) for other in kept):
-            kept.append(hand)
-    return kept
-
-
-class SlotTracker:
-    def __init__(self):
-        self.last = [None] * (PLAYERS * HANDS_PER_PLAYER)
-
-    def _recent(self, slot, now):
-        return self.last[slot] is not None and now - self.last[slot][1] <= TRACK_MEMORY
-
-    def assign(self, hands, players_of, home_of, now, slots, keep_any=False):
-        allowed = [players_of(hand) for hand in hands]
-        pairs = []
-        for i, hand in enumerate(hands):
-            for slot in range(len(slots)):
-                if (not keep_any and slot // HANDS_PER_PLAYER not in allowed[i]) or not self._recent(slot, now):
-                    continue
-                distance = math.dist(hand.centre, self.last[slot][0])
-                if distance <= TRACK_MAX_JUMP:
-                    pairs.append((distance, i, slot))
-
-        placed = {}
-        for _, i, slot in sorted(pairs):
-            if i not in placed and slot not in placed.values():
-                placed[i] = slot
-
-        for i in sorted(set(range(len(hands))) - set(placed), key=lambda k: hands[k].x):
-            free = [slot for slot in range(len(slots))
-                    if slot // HANDS_PER_PLAYER in allowed[i] and slot not in placed.values()]
-            if not free:
-                continue
-            placed[i] = min(free, key=lambda slot: (slot // HANDS_PER_PLAYER != home_of(hands[i]),
-                                                    self._recent(slot, now),
-                                                    SIDES[slot % HANDS_PER_PLAYER] != hands[i].label))
-
-        for i, slot in placed.items():
-            slots[slot] = hands[i].lms
-            self.last[slot] = (hands[i].centre, now)
-        return slots
-
-
-def shared_home(hand):
-    return min(int(hand.x * PLAYERS), PLAYERS - 1)
-
-
-def shared_players(hand):
-    if abs(hand.x - 0.5) < SHARED_MARGIN:
-        return set(range(PLAYERS))
-    return {shared_home(hand)}
-
-
-def assign_shared(tracker, result, mirrored, aspect, now):
+def assign_shared(result, mirrored):
+    halves = [[] for _ in range(PLAYERS)]
+    for lms, label in labelled(result, mirrored):
+        halves[min(int(lms[0].x * PLAYERS), PLAYERS - 1)].append((lms, label))
     slots = [None] * (PLAYERS * HANDS_PER_PLAYER)
-    return tracker.assign(detected_hands(result, mirrored, aspect), shared_players, shared_home, now, slots, keep_any=True)
-
-
-def assign_separate(tracker, results, mirrored, aspects, now):
-    slots = [None] * (PLAYERS * HANDS_PER_PLAYER)
-    for player, (result, aspect) in enumerate(zip(results, aspects)):
-        if result is not None:
-            tracker.assign(detected_hands(result, mirrored, aspect),
-                           lambda hand, p=player: {p}, lambda hand, p=player: p, now, slots)
+    for player, hands in enumerate(halves):
+        place_hands(slots, player, hands)
     return slots
 
 
-def sample_depth(depth, lm):
-    h, w = depth.shape[:2]
-    x = min(max(int(lm.x * w), 0), w - 1)
-    y = min(max(int(lm.y * h), 0), h - 1)
-    window = depth[max(y - DEPTH_WINDOW, 0):y + DEPTH_WINDOW + 1, max(x - DEPTH_WINDOW, 0):x + DEPTH_WINDOW + 1]
-    valid = window[(window > DEPTH_RANGE[0]) & (window < DEPTH_RANGE[1])]
-    return float(np.percentile(valid, DEPTH_PERCENTILE)) if valid.size >= DEPTH_MIN_SAMPLES else 0.0
+def assign_separate(results, mirrored):
+    slots = [None] * (PLAYERS * HANDS_PER_PLAYER)
+    for player, result in enumerate(results):
+        if result is not None:
+            place_hands(slots, player, labelled(result, mirrored))
+    return slots
 
 
-def hand_depth(lms, depth):
-    if lms is None or depth is None:
-        return 0.0
-    samples = [d for d in (sample_depth(depth, lms[i]) for i in DEPTH_LANDMARKS) if d > 0]
-    return float(np.median(samples)) if samples else 0.0
-
-
-def build_packet(slots, depths, timestamp_ms, cameras):
+def build_packet(slots, timestamp_ms, cameras):
     hands = []
     for i, lms in enumerate(slots):
         points = []
@@ -499,7 +397,6 @@ def build_packet(slots, depths, timestamp_ms, cameras):
             "side": SIDES[i % HANDS_PER_PLAYER],
             "present": lms is not None,
             "points": points,
-            "depth": round(depths[i], 3),
         })
     return {"t": timestamp_ms, "hands": hands, "cameras": cameras}
 
@@ -517,7 +414,7 @@ def draw_skeleton(frame, lms, color):
 PLAYER_COLORS = [(62, 129, 0), (214, 98, 29)]
 
 
-def draw_hands(frame, slots, depths, players):
+def draw_hands(frame, slots, players):
     for i, lms in enumerate(slots):
         player = i // HANDS_PER_PLAYER
         if lms is None or player not in players:
@@ -525,9 +422,6 @@ def draw_hands(frame, slots, depths, players):
         pts = draw_skeleton(frame, lms, PLAYER_COLORS[player])
         cv2.putText(frame, f"P{player + 1} {SIDES[i % HANDS_PER_PLAYER]}", (pts[0][0], pts[0][1] + 24),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.7, PLAYER_COLORS[player], 2)
-        if depths[i] > 0:
-            cv2.putText(frame, f"{depths[i]:.2f} m", (pts[INDEX_TIP][0] + 10, pts[INDEX_TIP][1] - 10),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
 
 
 def draw_divider(frame):
@@ -560,11 +454,6 @@ def send_thumbnail(sock, frame, target):
         sock.sendto(jpeg.tobytes(), target)
 
 
-def frame_aspect(frame):
-    h, w = frame.shape[:2]
-    return w / h
-
-
 def to_image(frame):
     return mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
 
@@ -591,18 +480,15 @@ def main():
     def make_landmarker(hands):
         return vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
             base_options=BaseOptions(model_asset_path=model),
-            running_mode=vision.RunningMode.IMAGE,
+            running_mode=vision.RunningMode.VIDEO,
             num_hands=hands,
         ))
 
     def read(grabber, wait=0.0):
         frame = grabber.get(wait)
         if frame is None:
-            return None, None
-        depth = grabber.depth
-        if mirrored:
-            return cv2.flip(frame, 1), None if depth is None else depth[:, ::-1]
-        return frame.copy(), depth
+            return None
+        return cv2.flip(frame, 1) if mirrored else frame.copy()
 
     cameras = Cameras(p1, p2)
     cameras.scan()
@@ -616,7 +502,6 @@ def main():
     threading.Thread(target=listen_for_commands, args=(control, cameras), daemon=True).start()
 
     frame_index = 0
-    tracker = SlotTracker()
     start = time.monotonic()
     print(f"Sending to udp://{args.host}:{args.port}, commands on {args.port + 4}, Ctrl+C to stop", flush=True)
 
@@ -625,33 +510,29 @@ def main():
         try:
             while True:
                 cameras.apply_pending()
-                first, first_depth = read(cameras.p1_cap, wait=1.0)
+                first = read(cameras.p1_cap, wait=1.0)
                 if first is None:
                     continue
                 timestamp_ms = int((time.monotonic() - start) * 1000)
-                first_result = first_landmarker.detect(to_image(first))
+                first_result = first_landmarker.detect_for_video(to_image(first), timestamp_ms)
 
-                second, second_depth = read(cameras.p2_cap) if cameras.p2_cap is not None else (None, None)
+                second = read(cameras.p2_cap) if cameras.p2_cap is not None else None
                 if second is None:
-                    slots = assign_shared(tracker, first_result, mirrored, frame_aspect(first), time.monotonic())
-                    depths = [hand_depth(lms, first_depth) for lms in slots]
+                    slots = assign_shared(first_result, mirrored)
                 else:
-                    second_result = second_landmarker.detect(to_image(second))
-                    slots = assign_separate(tracker, [first_result, second_result], mirrored,
-                                            [frame_aspect(first), frame_aspect(second)], time.monotonic())
-                    depths = [hand_depth(lms, first_depth if i // HANDS_PER_PLAYER == 0 else second_depth)
-                              for i, lms in enumerate(slots)]
+                    second_result = second_landmarker.detect_for_video(to_image(second), timestamp_ms)
+                    slots = assign_separate([first_result, second_result], mirrored)
 
-                packet = build_packet(slots, depths, timestamp_ms, cameras.state())
+                packet = build_packet(slots, timestamp_ms, cameras.state())
                 sock.sendto(json.dumps(packet).encode(), target)
 
                 if second is None:
-                    draw_hands(first, slots, depths, (0, 1))
+                    draw_hands(first, slots, (0, 1))
                     draw_divider(first)
                     combined = first
                 else:
-                    draw_hands(first, slots, depths, (0,))
-                    draw_hands(second, slots, depths, (1,))
+                    draw_hands(first, slots, (0,))
+                    draw_hands(second, slots, (1,))
                     combined = side_by_side(first, second)
 
                 if frame_index % THUMBNAIL_EVERY == 0:
