@@ -54,6 +54,12 @@ namespace IPZ.AirHockey
         [SerializeField, Tooltip("Table units per camera frame height.")]
         float gainY = 20f;
 
+        [Header("Depth control (RealSense)")]
+        // З камерою глибини битка йде вперед-назад рухом руки до камери й від неї, а вгору-вниз — як і раніше.
+        [SerializeField] bool depthControl = true;
+        [SerializeField, Tooltip("Table units per metre of moving the hand towards or away from the camera.")]
+        float gainDepth = 14f;
+
         [Header("Computer")]
         // Швидкість битки комп'ютера в режимі одного гравця.
         [SerializeField] float computerSpeed = 11f;
@@ -63,6 +69,9 @@ namespace IPZ.AirHockey
         readonly bool[] ready = new bool[2];
         // Точки, де гравці тримали відкриту долоню на старті: від них рахується зсув руки (центр «зони керування»).
         readonly Vector2[] anchors = new Vector2[2];
+        // Відстань до руки в ту ж мить (якщо камера дає глибину): від неї рахується рух уперед-назад.
+        readonly float[] anchorDepths = new float[2];
+        readonly bool[] anchorHasDepth = new bool[2];
         // Куди кожен гравець зараз тягне свою битку.
         readonly Vector2[] targets = new Vector2[2];
 
@@ -183,6 +192,8 @@ namespace IPZ.AirHockey
                 {
                     // The zone is wherever the player holds their open hand, kept fresh until the match starts.
                     anchors[i] = hands[i].Palm;
+                    anchorHasDepth[i] = hands[i].HasDepth;
+                    anchorDepths[i] = hands[i].Depth;
                     ready[i] = true;
                 }
                 else
@@ -293,7 +304,7 @@ namespace IPZ.AirHockey
                 {
                     // A lost hand leaves the target untouched, so its mallet stops where it was.
                     if (hands[i].IsPresent)
-                        targets[i] = AirHockeyPhysics.Home(i) + Scale(hands[i].Palm - anchors[i]);
+                        targets[i] = HandTarget(i);
                 }
             }
             if (HasComputer && state != State.Waiting)
@@ -306,6 +317,23 @@ namespace IPZ.AirHockey
 
         // Зсув долоні в кадрі камери → зсув битки на столі.
         Vector2 Scale(Vector2 handOffset) => new Vector2(handOffset.x * gainX, handOffset.y * gainY);
+
+        // Чи керує гравець биткою глибиною: увімкнено, і камера давала глибину і на старті, і зараз.
+        bool UsesDepth(int player) => depthControl && anchorHasDepth[player] && hands[player].HasDepth;
+
+        // Куди гравець веде битку. З глибиною: рука до камери — битка вперед до центральної лінії (атака),
+        // рука до себе — назад до своїх воріт; вгору-вниз — як у звичайному керуванні.
+        // Без глибини — зсув долоні в кадрі по обох осях, як раніше.
+        Vector2 HandTarget(int player)
+        {
+            var offset = Scale(hands[player].Palm - anchors[player]);
+            if (UsesDepth(player))
+            {
+                float forward = player == 0 ? 1f : -1f;
+                offset.x = (anchorDepths[player] - hands[player].Depth) * gainDepth * forward;
+            }
+            return AirHockeyPhysics.Home(player) + offset;
+        }
 
         // Простий суперник: якщо шайба на його половині й не летить на нього надто швидко — атакує її,
         // інакше стоїть біля своїх воріт навпроти шайби.
@@ -395,6 +423,8 @@ namespace IPZ.AirHockey
                 case State.Countdown:
                     message = Mathf.CeilToInt(countdownSeconds - stateTime).ToString();
                     detail = newMatchCountdown ? "Do 7 goli albo 3 minuty" : "Wznawianie gry";
+                    if (UsesDepth(0) || (!HasComputer && UsesDepth(1)))
+                        detail += "\nDłoń do kamery: atak, do siebie: obrona";
                     break;
                 case State.GoalPause:
                     message = "GOL!";

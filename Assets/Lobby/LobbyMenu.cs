@@ -241,6 +241,7 @@ namespace IPZ.Lobby
                 case MenuAction.HowToPlay:
                     OpenInfo("Jak grać",
                         "Gra 1 – Air Hockey: odbijaj krążek do bramki rywala.\n" +
+                        "Z kamerą RealSense: dłoń do kamery – atak, do siebie – obrona.\n" +
                         "Wygrywa 7 goli albo prowadzenie po 3 minutach.\n\n" +
                         "Gra 2 – Labirynt: gracz 1 przechyla planszę\n" +
                         "góra–dół, gracz 2 lewo–prawo. Doprowadźcie\n" +
