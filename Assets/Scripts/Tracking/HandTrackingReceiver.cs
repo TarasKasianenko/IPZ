@@ -36,6 +36,8 @@ namespace IPZ.Tracking
         public string side;
         public bool present;
         public float[] points;
+        // Справжня відстань до руки в метрах з камери глибини RealSense; 0 — глибини немає.
+        public float depth;
     }
 
     // Приймає дані рук від трекера по UDP у фоновому потоці й віддає грі найсвіжіший стан.
@@ -94,6 +96,23 @@ namespace IPZ.Tracking
                 for (int i = 0; i < LandmarkCount; i++)
                     // У кадрі камери y росте вниз, а в Unity вгору, тому y перевертаємо.
                     result[i] = new Vector3(h.points[i * 3], 1f - h.points[i * 3 + 1], h.points[i * 3 + 2]);
+                return true;
+            }
+        }
+
+        // Відстань від камери до руки в метрах (RealSense). false — руки не видно, дані застарілі або камера без глибини.
+        public bool TryGetDepth(int hand, out float metres)
+        {
+            metres = 0f;
+            lock (sync)
+            {
+                if (latest?.hands == null || hand < 0 || hand >= latest.hands.Length
+                    || clock.Elapsed.TotalSeconds - latestAt >= staleAfterSeconds)
+                    return false;
+                var h = latest.hands[hand];
+                if (!h.present || h.depth <= 0f)
+                    return false;
+                metres = h.depth;
                 return true;
             }
         }

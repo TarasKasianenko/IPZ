@@ -40,6 +40,9 @@ namespace IPZ.Lobby
 
         public bool IsHandPresent(int hand) => receiver.TryGetHand(hand, points);
 
+        // Відстань до руки в метрах з камери глибини (RealSense); false — глибини немає.
+        public bool TryGetDepth(int hand, out float metres) => receiver.TryGetDepth(hand, out metres);
+
         void Awake()
         {
             receiver = GetComponent<HandTrackingReceiver>();

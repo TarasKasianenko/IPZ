@@ -346,10 +346,14 @@ namespace IPZ.Lobby
                    $"Złączone palce: {(hand.IsPressing ? "tak" : "nie")}";
         }
 
+        // «widoczna», з відстанню в метрах, якщо камера дає глибину (RealSense).
         string HandText(int player)
         {
             int first = player * HandTrackingReceiver.HandsPerPlayer;
-            return hand.IsHandPresent(first) || hand.IsHandPresent(first + 1) ? "widoczna" : "niewidoczna";
+            for (int h = first; h < first + HandTrackingReceiver.HandsPerPlayer; h++)
+                if (hand.IsHandPresent(h))
+                    return hand.TryGetDepth(h, out float metres) ? $"widoczna, {metres:0.00} m" : "widoczna";
+            return "niewidoczna";
         }
     }
 }
