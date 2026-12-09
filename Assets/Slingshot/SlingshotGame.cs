@@ -96,8 +96,13 @@ namespace IPZ.Slingshot
         float depthPullMetres = 0.25f;
         [SerializeField, Tooltip("Кут пострілу, коли рука не зсунута вгору чи вниз, у градусах.")]
         float depthBaseAngle = 35f;
-        [SerializeField, Tooltip("Скільки градусів кута дає зсув руки вниз на весь кадр камери (як у справжній рогатці: нижче — вище летить).")]
-        float depthAimDegrees = 220f;
+        [SerializeField, Tooltip("Скільки градусів кута дає зсув руки вниз на 1 метр (як у справжній рогатці: нижче — вище летить).")]
+        float depthAimDegreesPerMetre = 220f;
+        [SerializeField, Tooltip("Мертва зона: зсув руки вгору-вниз менший за цей (у метрах) кут не змінює.")]
+        float depthAimDeadZone = 0.03f;
+        [SerializeField] float depthMinAngle = 8f, depthMaxAngle = 75f;
+        [SerializeField, Tooltip("Постріл бере натяг, яким він був стільки секунд тому: поки пальці розходяться, рука смикається.")]
+        float releaseLookBack = 0.12f;
         [SerializeField] int shotsPerPlayer = 5;
         [SerializeField] int singlePlayerShots = 7;
         [SerializeField] float turnSeconds = 25f;
@@ -169,6 +174,8 @@ namespace IPZ.Slingshot
         Vector2 pullAnchor;
         // Відстань до руки в момент щипка: натяг — це наскільки рука відійшла від камери далі за неї.
         float pullAnchorDepth;
+        // Недавній натяг рукою (час, натяг), щоб постріл не брав ривок у мить розведення пальців.
+        readonly System.Collections.Generic.List<(float time, Vector2 pull)> pullHistory = new();
         Vector2 pull;
         Vector2 pouch;
         string turnNote = "";
@@ -709,6 +716,7 @@ namespace IPZ.Slingshot
                     // З камерою глибини гумка натягується як справжня: рукою до себе.
                     pullByDepth = hand.HasDepth;
                     pullAnchorDepth = hand.Depth;
+                    pullHistory.Clear();
                 }
             }
 
@@ -717,6 +725,13 @@ namespace IPZ.Slingshot
                 bool held = pullByMouse ? Input.GetMouseButton(0) : pinch;
                 var raw = pullByMouse ? MousePull() : pullByDepth ? DepthPull(hand) : HandPull(hand);
                 pull = ClampPull(raw);
+                if (!pullByMouse)
+                {
+                    if (held)
+                        RememberPull();
+                    else
+                        pull = PullBeforeRelease();
+                }
                 if (!held)
                 {
                     pulling = false;
@@ -757,17 +772,43 @@ namespace IPZ.Slingshot
 
         /// 3D-натяг, як у справжній рогатці: сила — наскільки рука відійшла до гравця (далі від камери)
         /// від точки щипка, а кут — зсув руки вниз (стріляє вище) або вгору (стріляє нижче).
+        /// Зсув рахується в метрах із глибини: коли рука відходить від камери, на картинці вона сама
+        /// зміщується до центру кадру, і без цього рогатка «задиралася» б угору від самого натягу.
         /// Якщо глибина на мить пропала, натяг лишається таким, яким був.
         Vector2 DepthPull(PlayerHand hand)
         {
             if (!hand.HasDepth)
                 return pull;
             float strength = Mathf.Clamp01((hand.Depth - pullAnchorDepth) / depthPullMetres) * maxPull;
-            float drop = pullAnchor.y - hand.PinchPoint.y;
-            float angle = (depthBaseAngle + drop * depthAimDegrees) * Mathf.Deg2Rad;
+            float drop = HeightMetres(pullAnchor.y, pullAnchorDepth) - HeightMetres(hand.PinchPoint.y, hand.Depth);
+            drop = Mathf.Sign(drop) * Mathf.Max(0f, Mathf.Abs(drop) - depthAimDeadZone);
+            float degrees = Mathf.Clamp(depthBaseAngle + drop * depthAimDegreesPerMetre, depthMinAngle, depthMaxAngle);
+            float angle = degrees * Mathf.Deg2Rad;
             float facing = current == 0 ? 1f : -1f;
             var launch = new Vector2(Mathf.Cos(angle) * facing, Mathf.Sin(angle));
             return -launch * strength;
+        }
+
+        // Висота точки кадру над центром кадру в метрах на відстані depth (вертикальний кут огляду D415 ≈ 42°).
+        const float CameraVerticalSpan = 0.78f; // 2·tan(42°/2)
+        static float HeightMetres(float y, float depth) => (y - 0.5f) * CameraVerticalSpan * depth;
+
+        void RememberPull()
+        {
+            float now = Time.time;
+            pullHistory.Add((now, pull));
+            while (pullHistory.Count > 2 && now - pullHistory[0].time > releaseLookBack * 3f)
+                pullHistory.RemoveAt(0);
+        }
+
+        // Натяг, яким він був трохи раніше за розведення пальців (а якщо історії немає — поточний).
+        Vector2 PullBeforeRelease()
+        {
+            float target = Time.time - releaseLookBack;
+            for (int i = pullHistory.Count - 1; i >= 0; i--)
+                if (pullHistory[i].time <= target)
+                    return pullHistory[i].pull;
+            return pullHistory.Count > 0 ? pullHistory[0].pull : pull;
         }
 
         // Мишею тягнемо безпосередньо кишеню: натяг — це відстань від кишені до курсора.

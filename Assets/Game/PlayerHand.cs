@@ -20,10 +20,14 @@ namespace IPZ.AirHockey
         // Короткі пропадання руки (до 0.2 с) ігноруються; жест має триматися 0.15 с, щоб вважатися зміненим.
         const float LostGraceSeconds = 0.2f;
         const float GestureFlickerSeconds = 0.15f;
-        // Пороги щипка (відстань між кінчиками великого й вказівного пальців, поділена на розмір долоні).
+        // Пороги щипка (відстань між кінчиками великого й вказівного пальців у 3D, поділена на розмір долоні).
         // Відпускання має вищий поріг, ніж натискання, щоб щипок не «тремтів» на межі.
-        const float PinchPressRatio = 0.28f;
-        const float PinchReleaseRatio = 0.42f;
+        const float PinchPressRatio = 0.35f;
+        const float PinchReleaseRatio = 0.55f;
+        // Розведені пальці мають протриматися стільки, щоб щипок вважався відпущеним (один кадр-збій трекера не стріляє).
+        const float PinchReleaseSeconds = 0.08f;
+        // Згладжування відношення щипка між кадрами (0..1, більше — швидше реагує).
+        const float PinchSmoothing = 0.6f;
 
         readonly Vector3[] points = new Vector3[HandTrackingReceiver.LandmarkCount];
         // Слоти трекера (номери рук 0–3), з яких цей гравець бере руку.
@@ -36,6 +40,8 @@ namespace IPZ.AirHockey
         float stableSince;
         float heldSeconds;
         bool consumed;
+        float pinchRatio = float.NaN;
+        float pinchOpenSince = float.NaN;
 
         public bool IsPresent { get; private set; }
         public Vector2 Palm { get; private set; }
@@ -73,7 +79,7 @@ namespace IPZ.AirHockey
                 IsPresent = true;
                 Palm = ReadPalm();
                 PinchPoint = (points[ThumbTip] + points[IndexTip]) * 0.5f;
-                IsPinching = ReadPinch();
+                IsPinching = ReadPinch(now);
                 seen = Classify();
                 ReadDepth(receiver);
             }
@@ -82,6 +88,8 @@ namespace IPZ.AirHockey
                 IsPresent = false;
                 IsPinching = false;
                 HasDepth = false;
+                pinchRatio = float.NaN;
+                pinchOpenSince = float.NaN;
             }
 
             if (seen != candidate)
@@ -133,13 +141,31 @@ namespace IPZ.AirHockey
         const float DepthSmoothing = 0.35f;
 
         // Щипок із гістерезисом: щоб почати, пальці треба звести ближче, ніж потім розвести для відпускання.
-        bool ReadPinch()
+        // Відстані рахуються в 3D (MediaPipe дає й глибину точок), тож поворот кисті чи рука, відведена
+        // до себе, не «розводять» пальці на картинці. Розмір долоні — найбільший із кількох відрізків,
+        // щоб нахил долоні до камери не роздував відношення.
+        bool ReadPinch(float now)
         {
-            float handSize = Distance(Wrist, MiddleKnuckle);
+            float handSize = Mathf.Max(Distance3(Wrist, MiddleKnuckle), Distance3(IndexKnuckle, PinkyKnuckle) * 1.25f,
+                Distance3(Wrist, IndexKnuckle));
             if (handSize < 1e-4f)
                 return IsPinching;
-            float ratio = Distance(ThumbTip, IndexTip) / handSize;
-            return ratio < (IsPinching ? PinchReleaseRatio : PinchPressRatio);
+            float ratio = Distance3(ThumbTip, IndexTip) / handSize;
+            pinchRatio = float.IsNaN(pinchRatio) ? ratio : Mathf.Lerp(pinchRatio, ratio, PinchSmoothing);
+
+            if (!IsPinching)
+            {
+                pinchOpenSince = float.NaN;
+                return pinchRatio < PinchPressRatio;
+            }
+            if (pinchRatio < PinchReleaseRatio)
+            {
+                pinchOpenSince = float.NaN;
+                return true;
+            }
+            if (float.IsNaN(pinchOpenSince))
+                pinchOpenSince = now;
+            return now - pinchOpenSince < PinchReleaseSeconds;
         }
 
         // Палець вважається випрямленим, якщо кінчик далі від зап'ястя, ніж середній суглоб.
@@ -165,5 +191,10 @@ namespace IPZ.AirHockey
         // Landmarks are normalised per axis, so x is stretched back to the camera's proportions.
         float Distance(int a, int b) =>
             new Vector2((points[a].x - points[b].x) * CameraAspect, points[a].y - points[b].y).magnitude;
+
+        // z у MediaPipe має той самий масштаб, що й x (ширина кадру).
+        float Distance3(int a, int b) =>
+            new Vector3((points[a].x - points[b].x) * CameraAspect, points[a].y - points[b].y,
+                (points[a].z - points[b].z) * CameraAspect).magnitude;
     }
 }
