@@ -136,6 +136,10 @@ namespace IPZ.Slingshot
         int layout;
         bool singlePlayer;
         float stateTime, quietTime, lastHitSoundAt;
+        // Скільки часу минуло в стані до паузи: після паузи таймер ходу продовжується, а не починається знову.
+        float stateTimeBeforePause;
+        // Скільки цілей було у фортеці суперника на початку матчу (для підсумку в одиночному режимі).
+        int targetsAtStart;
         float defaultFixedDelta;
 
         // Стан натягування рогатки.
@@ -269,6 +273,7 @@ namespace IPZ.Slingshot
             if (!singlePlayer)
                 BuildFort(0);
             BuildFort(1);
+            targetsAtStart = targetsLeft[1];
 
             sequence = new ShapeKind[ShotLimit];
             for (int i = 0; i < sequence.Length; i++)
@@ -585,16 +590,24 @@ namespace IPZ.Slingshot
                 }
             }
 
-            // Якщо час ходу вийшов, а гравець навіть не тягне гумку, хід пропускається.
-            if (!pulling && stateTime > turnSeconds)
+            if (stateTime <= turnSeconds)
+                return;
+            // Час ходу вийшов, а гумка натягнута достатньо — стріляємо самі, щоб гравець не «тримав» хід щипком.
+            if (pulling && pull.magnitude >= minPull)
             {
-                gameAudio.PlayWhistle();
-                Destroy(projectile.gameObject);
-                projectile = null;
-                shotsTaken[current]++;
-                turnNote = "Czas minął!";
-                EndTurn();
+                pulling = false;
+                Launch();
+                return;
             }
+            // Інакше хід пропускається (зокрема, якщо гумка лише трохи натягнута).
+            pulling = false;
+            pull = Vector2.zero;
+            gameAudio.PlayWhistle();
+            Destroy(projectile.gameObject);
+            projectile = null;
+            shotsTaken[current]++;
+            turnNote = "Czas minął!";
+            EndTurn();
         }
 
         Vector2 HandPull(PlayerHand hand)
@@ -719,6 +732,7 @@ namespace IPZ.Slingshot
         void Pause()
         {
             stateBeforePause = state;
+            stateTimeBeforePause = stateTime;
             Time.timeScale = 0f;
             SetState(State.Paused);
         }
@@ -735,6 +749,8 @@ namespace IPZ.Slingshot
             Time.timeScale = 1f;
             var back = stateBeforePause;
             SetState(back);
+            // Таймер ходу (і час польоту) продовжуються з того місця, де їх зупинила пауза.
+            stateTime = stateTimeBeforePause;
             if (back == State.Aiming)
                 needRelease = HandOf(current).IsPinching;
         }
@@ -973,7 +989,7 @@ namespace IPZ.Slingshot
                     break;
                 case State.Finished:
                     message = WinnerText();
-                    detail = (singlePlayer ? $"Zbite cele: {points[0]}/3" : $"Wynik {points[0]} : {points[1]}") +
+                    detail = (singlePlayer ? $"Zbite cele: {points[0]}/{targetsAtStart}" : $"Wynik {points[0]} : {points[1]}") +
                              "\nKciuk w górę: rewanż. Pięść: menu";
                     break;
             }
