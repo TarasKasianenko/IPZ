@@ -102,6 +102,21 @@ namespace IPZ.Slingshot
         [SerializeField] int singlePlayerShots = 7;
         [SerializeField] float turnSeconds = 25f;
 
+        [Header("Camera behind the slingshot")]
+        // Вид з-за рогатки: камера стоїть за спиною стрільця й дивиться крізь рогатку на фортецю суперника,
+        // тож «відвести руку до себе» й «цілитися вище» збігаються з тим, що видно на екрані. Клавіша C — вигляд збоку.
+        [SerializeField] bool behindView = true;
+        [SerializeField, Tooltip("Наскільки камера позаду кишені рогатки. Власна фортеця стрільця, що стоїть позаду, на цей час ховається.")]
+        float behindDistance = 6f;
+        [SerializeField] float behindHeight = 3f;
+        [SerializeField, Tooltip("Зсув камери вбік (до глядача), щоб дугу траєкторії було видно, а не лише «в лоб».")]
+        float behindSide = 2.5f;
+        [SerializeField, Tooltip("Ширший кут огляду з-за рогатки, щоб було видно і рогатку, і фортецю суперника.")]
+        float behindFov = 50f;
+        [SerializeField, Tooltip("На якій висоті фортеці суперника тримається погляд камери.")]
+        float lookHeight = 1.8f;
+        [SerializeField] float cameraSharpness = 3.5f;
+
         [Header("Flow")]
         [SerializeField] float readySeconds = 0.6f;
         [SerializeField] float commandSeconds = 1f;
@@ -158,6 +173,23 @@ namespace IPZ.Slingshot
         Vector2 pouch;
         string turnNote = "";
 
+        // Початкове положення камери (вигляд збоку на все поле) і поточна точка, куди вона дивиться.
+        Vector3 sidePosition;
+        Quaternion sideRotation;
+        Vector3 lookPoint;
+        float sideFov;
+        // Інтерфейс, прив'язаний до камери, і його початкове положення та масштаб (для компенсації кута огляду).
+        Transform hud;
+        Vector3 hudPosition, hudScale;
+        // Чия фортеця зараз схована (камера стоїть у ній, за спиною стрільця); -1 — жодна, -2 — ще не застосовано.
+        int hiddenFort = -2;
+        // Натяг мишею у вигляді з-за рогатки рахується від точки, де натиснули кнопку.
+        Vector2 mouseStart;
+
+        // Інтерфейс сцени — це об'єкти у світі перед камерою. Щоб він їздив разом із камерою й не ховався
+        // за рогаткою, його прив'язуємо до камери й наближаємо в стільки ж разів, у скільки зменшуємо: на екрані він той самий.
+        const float HudCloser = 0.1f;
+
         int ShotLimit => singlePlayer ? singlePlayerShots : shotsPerPlayer;
 
         void Awake()
@@ -183,6 +215,20 @@ namespace IPZ.Slingshot
             // В одиночному режимі права рогатка не потрібна: стріляє лише гравець 1.
             if (singlePlayer)
                 pouchRests[1].parent.gameObject.SetActive(false);
+
+            sidePosition = view.transform.position;
+            sideRotation = view.transform.rotation;
+            lookPoint = sidePosition + sideRotation * Vector3.forward * 20f;
+            sideFov = view.fieldOfView;
+            hud = GameObject.Find("HUD")?.transform;
+            if (hud != null)
+            {
+                hud.SetParent(view.transform, true);
+                hudPosition = hud.localPosition * HudCloser;
+                hudScale = hud.localScale * HudCloser;
+                hud.localPosition = hudPosition;
+                hud.localScale = hudScale;
+            }
 
             world = new GameObject("World").transform;
             BuildGround();
@@ -226,8 +272,86 @@ namespace IPZ.Slingshot
                 CullOutOfBounds();
                 UpdateDebris(Time.deltaTime);
             }
+            if (Input.GetKeyDown(KeyCode.C))
+                behindView = !behindView;
             UpdateSlingshots(dt);
+            UpdateCamera(dt);
             UpdateView();
+        }
+
+        // ---------- Камера ----------
+
+        // Звідки й куди дивиться камера в кожному стані. Під час прицілювання — з-за рогатки на фортецю суперника;
+        // у польоті — услід за снарядом; після удару — на фортецю, щоб було видно руйнування.
+        // Очікування, пауза й підсумок показуються збоку, щоб було видно все поле.
+        void CameraGoal(out Vector3 position, out Vector3 look, out float fov)
+        {
+            position = sidePosition;
+            look = sidePosition + sideRotation * Vector3.forward * 20f;
+            fov = sideFov;
+            bool inTurn = state == State.Aiming || state == State.TurnIntro || state == State.Flying;
+            if (!behindView || !inTurn)
+                return;
+            fov = behindFov;
+
+            float facing = current == 0 ? 1f : -1f;
+            var fort = new Vector3(facing * FortX, lookHeight, 0f);
+            var rest = pouchRests[current].position;
+            var behind = new Vector3(rest.x - facing * behindDistance, rest.y + behindHeight, -behindSide);
+
+            if (state != State.Flying)
+            {
+                position = behind;
+                look = fort;
+                return;
+            }
+
+            // Снаряд летить: камера тримається позаду й трохи вище нього, але не далі, ніж за 6 одиниць до фортеці.
+            if (projectile != null)
+            {
+                var p = projectile.transform.position;
+                float x = facing > 0 ? Mathf.Clamp(p.x - behindDistance, behind.x, FortX - 6f)
+                    : Mathf.Clamp(p.x + behindDistance, -FortX + 6f, behind.x);
+                position = new Vector3(x, Mathf.Max(behind.y, p.y + 1.2f), -behindSide - 1f);
+                look = Vector3.Lerp(p, fort, 0.35f);
+            }
+            else
+            {
+                position = new Vector3(facing * (FortX - 7f), 3.2f, -behindSide - 2f);
+                look = fort;
+            }
+        }
+
+        void UpdateCamera(float dt)
+        {
+            CameraGoal(out var position, out var look, out float fov);
+            float t = 1f - Mathf.Exp(-cameraSharpness * dt);
+            view.transform.position = Vector3.Lerp(view.transform.position, position, t);
+            lookPoint = Vector3.Lerp(lookPoint, look, t);
+            view.transform.rotation = Quaternion.LookRotation(lookPoint - view.transform.position);
+            view.fieldOfView = Mathf.Lerp(view.fieldOfView, fov, t);
+
+            // Камера з-за рогатки стоїть над власною фортецею стрільця; щоб та не закривала огляд, ховаємо її
+            // (лише зображення: фізика й цілі працюють як завжди).
+            bool behind = behindView && (state == State.Aiming || state == State.TurnIntro || state == State.Flying);
+            int hide = behind ? current : -1;
+            if (hide != hiddenFort)
+            {
+                hiddenFort = hide;
+                foreach (var body in bodies)
+                    if (body != null)
+                        foreach (var r in body.GetComponentsInChildren<Renderer>())
+                            r.enabled = body.Owner != hide;
+            }
+
+            // Ширший кут огляду зменшує все на екрані; інтерфейс розтягуємо по x і y в стільки ж разів,
+            // щоб він лишався того самого розміру.
+            if (hud != null)
+            {
+                float r = Mathf.Tan(view.fieldOfView * 0.5f * Mathf.Deg2Rad) / Mathf.Tan(sideFov * 0.5f * Mathf.Deg2Rad);
+                hud.localPosition = new Vector3(hudPosition.x * r, hudPosition.y * r, hudPosition.z);
+                hud.localScale = new Vector3(hudScale.x * r, hudScale.y * r, hudScale.z);
+            }
         }
 
         // ---------- Побудова поля і фортець ----------
@@ -291,6 +415,7 @@ namespace IPZ.Slingshot
             points[0] = points[1] = 0;
             shotsTaken[0] = shotsTaken[1] = 0;
             current = 0;
+            hiddenFort = -2;
         }
 
         void ClearMatch()
@@ -573,6 +698,7 @@ namespace IPZ.Slingshot
                 {
                     pulling = true;
                     pullByMouse = true;
+                    mouseStart = Input.mousePosition;
                 }
                 else if (pinch && !needRelease)
                 {
@@ -647,6 +773,16 @@ namespace IPZ.Slingshot
         // Мишею тягнемо безпосередньо кишеню: натяг — це відстань від кишені до курсора.
         Vector2 MousePull()
         {
+            // З-за рогатки камера дивиться вздовж поля, тож точку на полі під курсором не визначиш.
+            // Тому перетягування: униз (до себе) — сила, вправо — вище, вліво — нижче.
+            if (behindView)
+            {
+                var drag = ((Vector2)Input.mousePosition - mouseStart) / (Screen.height * 0.35f);
+                float strength = Mathf.Clamp01(-drag.y) * maxPull;
+                float angle = (depthBaseAngle + drag.x * 60f) * Mathf.Deg2Rad;
+                float facing = current == 0 ? 1f : -1f;
+                return -new Vector2(Mathf.Cos(angle) * facing, Mathf.Sin(angle)) * strength;
+            }
             var ray = view.ScreenPointToRay(Input.mousePosition);
             float distance = -ray.origin.z / ray.direction.z;
             var point = (Vector2)ray.GetPoint(distance);
@@ -1054,6 +1190,8 @@ namespace IPZ.Slingshot
                 return "Rozłącz palce, a potem złap pocisk";
             if (pulling && pullByDepth)
                 return pull.magnitude < minPull ? "Odciągnij dłoń do siebie" : "Niżej – wyżej strzał. Puść palce, aby strzelić";
+            if (pulling && pullByMouse && behindView)
+                return pull.magnitude < minPull ? "Ciągnij mysz w dół" : "W bok: kąt. Puść przycisk, aby strzelić";
             if (pulling)
                 return pull.magnitude < minPull ? "Odciągnij dalej" : "Puść palce, aby strzelić";
             return hand.HasDepth ? "Złap pocisk szczypnięciem i odciągnij dłoń do siebie"
