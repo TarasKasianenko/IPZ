@@ -44,6 +44,9 @@ namespace IPZ.AirHockey
         public bool IsPinching { get; private set; }
         // Точка посередині між кінчиками великого й вказівного пальців, у координатах кадру 0..1.
         public Vector2 PinchPoint { get; private set; }
+        // Чи дає камера глибину для цієї руки (RealSense) і згладжена відстань від камери до руки в метрах.
+        public bool HasDepth { get; private set; }
+        public float Depth { get; private set; }
 
         /// Slots are tracker hand indexes, so a single player can use a hand from either side of the frame.
         public PlayerHand(params int[] slots) => this.slots = slots;
@@ -72,11 +75,13 @@ namespace IPZ.AirHockey
                 PinchPoint = (points[ThumbTip] + points[IndexTip]) * 0.5f;
                 IsPinching = ReadPinch();
                 seen = Classify();
+                ReadDepth(receiver);
             }
             else if (now - lastSeenAt > LostGraceSeconds)
             {
                 IsPresent = false;
                 IsPinching = false;
+                HasDepth = false;
             }
 
             if (seen != candidate)
@@ -114,6 +119,18 @@ namespace IPZ.AirHockey
                 sum += (Vector2)points[i];
             return sum / PalmPoints.Length;
         }
+
+        // Відстань до руки з камери глибини, згладжена від тремтіння вимірювань (кілька мм між кадрами).
+        // Короткий пропуск глибини не скидає її: зберігається останнє значення, поки рука в кадрі.
+        void ReadDepth(HandTrackingReceiver receiver)
+        {
+            if (!receiver.TryGetDepth(lastSlot, out float metres))
+                return;
+            Depth = HasDepth ? Mathf.Lerp(Depth, metres, DepthSmoothing) : metres;
+            HasDepth = true;
+        }
+
+        const float DepthSmoothing = 0.35f;
 
         // Щипок із гістерезисом: щоб почати, пальці треба звести ближче, ніж потім розвести для відпускання.
         bool ReadPinch()

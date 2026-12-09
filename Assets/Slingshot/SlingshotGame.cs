@@ -91,6 +91,13 @@ namespace IPZ.Slingshot
         [SerializeField, Tooltip("Коротший натяг вважається скасованим пострілом.")]
         float minPull = 0.4f;
         [SerializeField] float maxLaunchSpeed = 16f;
+        [Header("3D pull (depth camera)")]
+        [SerializeField, Tooltip("На скільки метрів треба відвести руку до себе (від камери) для повного натягу.")]
+        float depthPullMetres = 0.25f;
+        [SerializeField, Tooltip("Кут пострілу, коли рука не зсунута вгору чи вниз, у градусах.")]
+        float depthBaseAngle = 35f;
+        [SerializeField, Tooltip("Скільки градусів кута дає зсув руки вниз на весь кадр камери (як у справжній рогатці: нижче — вище летить).")]
+        float depthAimDegrees = 220f;
         [SerializeField] int shotsPerPlayer = 5;
         [SerializeField] int singlePlayerShots = 7;
         [SerializeField] float turnSeconds = 25f;
@@ -143,8 +150,10 @@ namespace IPZ.Slingshot
         float defaultFixedDelta;
 
         // Стан натягування рогатки.
-        bool pulling, pullByMouse, needRelease;
+        bool pulling, pullByMouse, pullByDepth, needRelease;
         Vector2 pullAnchor;
+        // Відстань до руки в момент щипка: натяг — це наскільки рука відійшла від камери далі за неї.
+        float pullAnchorDepth;
         Vector2 pull;
         Vector2 pouch;
         string turnNote = "";
@@ -571,13 +580,17 @@ namespace IPZ.Slingshot
                     pullByMouse = false;
                     // Точка, де почався щипок, — «нуль» натягу: далі важить лише зсув руки від неї.
                     pullAnchor = hand.PinchPoint;
+                    // З камерою глибини гумка натягується як справжня: рукою до себе.
+                    pullByDepth = hand.HasDepth;
+                    pullAnchorDepth = hand.Depth;
                 }
             }
 
             if (pulling)
             {
                 bool held = pullByMouse ? Input.GetMouseButton(0) : pinch;
-                pull = ClampPull(pullByMouse ? MousePull() : HandPull(hand));
+                var raw = pullByMouse ? MousePull() : pullByDepth ? DepthPull(hand) : HandPull(hand);
+                pull = ClampPull(raw);
                 if (!held)
                 {
                     pulling = false;
@@ -614,6 +627,21 @@ namespace IPZ.Slingshot
         {
             var delta = hand.PinchPoint - pullAnchor;
             return new Vector2(delta.x * CameraAspect, delta.y) * pullScale;
+        }
+
+        /// 3D-натяг, як у справжній рогатці: сила — наскільки рука відійшла до гравця (далі від камери)
+        /// від точки щипка, а кут — зсув руки вниз (стріляє вище) або вгору (стріляє нижче).
+        /// Якщо глибина на мить пропала, натяг лишається таким, яким був.
+        Vector2 DepthPull(PlayerHand hand)
+        {
+            if (!hand.HasDepth)
+                return pull;
+            float strength = Mathf.Clamp01((hand.Depth - pullAnchorDepth) / depthPullMetres) * maxPull;
+            float drop = pullAnchor.y - hand.PinchPoint.y;
+            float angle = (depthBaseAngle + drop * depthAimDegrees) * Mathf.Deg2Rad;
+            float facing = current == 0 ? 1f : -1f;
+            var launch = new Vector2(Mathf.Cos(angle) * facing, Mathf.Sin(angle));
+            return -launch * strength;
         }
 
         // Мишею тягнемо безпосередньо кишеню: натяг — це відстань від кишені до курсора.
@@ -1024,9 +1052,12 @@ namespace IPZ.Slingshot
                 return $"Gracz {current + 1}: pokaż dłoń";
             if (needRelease)
                 return "Rozłącz palce, a potem złap pocisk";
+            if (pulling && pullByDepth)
+                return pull.magnitude < minPull ? "Odciągnij dłoń do siebie" : "Niżej – wyżej strzał. Puść palce, aby strzelić";
             if (pulling)
                 return pull.magnitude < minPull ? "Odciągnij dalej" : "Puść palce, aby strzelić";
-            return "Złącz kciuk i palec wskazujący, aby złapać pocisk";
+            return hand.HasDepth ? "Złap pocisk szczypnięciem i odciągnij dłoń do siebie"
+                : "Złącz kciuk i palec wskazujący, aby złapać pocisk";
         }
 
         string ReadinessText()

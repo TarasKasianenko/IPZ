@@ -246,7 +246,8 @@ namespace IPZ.Lobby
                         "góra–dół, gracz 2 lewo–prawo. Doprowadźcie\n" +
                         "kulkę do zielonej mety, omijajcie dziury.\n\n" +
                         "Gra 3 – Proca: złap pocisk szczypnięciem, odciągnij\n" +
-                        "i puść. Zbij wszystkie cele w fortecy rywala.\n\n" +
+                        "(z kamerą RealSense – dłonią do siebie) i puść.\n" +
+                        "Zbij wszystkie cele w fortecy rywala.\n\n" +
                         "Otwarta dłoń: start.  Pięść przez sekundę: pauza.\n" +
                         "Kciuk w górę: jeszcze raz.");
                     break;
