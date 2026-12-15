@@ -205,6 +205,15 @@ namespace IPZ.AirHockey
         // Битка: широкий диск і ручка зверху.
         static Transform MakeMallet(string name, Material body, Material knob)
         {
+            var mesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/Resources/Models/AirHockeyMallet.obj");
+            if (mesh != null)
+            {
+                var root = new GameObject(name).transform;
+                root.localPosition = new Vector3(0f, 0f, -0.4f);
+                var visual = MakeMesh("Body", root, mesh, body);
+                visual.localScale = new Vector3(AirHockeyPhysics.MalletRadius * 2f, AirHockeyPhysics.MalletRadius * 2f, 1f);
+                return root;
+            }
             var mallet = MakeDisc(name, null, AirHockeyPhysics.MalletRadius, -0.4f, body);
             var top = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             top.name = "Knob";
@@ -224,6 +233,14 @@ namespace IPZ.AirHockey
             root.SetParent(parent, false);
             root.localPosition = new Vector3(0f, 0f, z);
 
+            var mesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/Resources/Models/AirHockeyPuck.obj");
+            if (mesh != null)
+            {
+                var visual = MakeMesh("Body", root, mesh, material);
+                visual.localScale = new Vector3(radius * 2f, radius * 2f, 1f);
+                return root;
+            }
+
             var disc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             disc.name = "Body";
             Object.DestroyImmediate(disc.GetComponent<Collider>());
@@ -232,6 +249,17 @@ namespace IPZ.AirHockey
             disc.transform.localScale = new Vector3(radius * 2f, 0.12f, radius * 2f);
             disc.GetComponent<Renderer>().sharedMaterial = material;
             return root;
+        }
+
+        static Transform MakeMesh(string name, Transform parent, Mesh mesh, Material material)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            return go.transform;
         }
 
         // Прості будівельні цеглинки сцени: блок (куб) і плаский прямокутник (quad) без колайдерів.

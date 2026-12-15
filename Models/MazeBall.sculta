@@ -1,0 +1,1 @@
+maze_ball = icosphere(0.5, subdiv=2) | smooth(45)

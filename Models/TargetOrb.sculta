@@ -1,0 +1,3 @@
+_core = icosphere(0.32, subdiv=2) | smooth(45)
+_ring = torus(0.40, 0.05, segs=24, rings=10) | smooth(45)
+target_orb = _core | add(_ring)

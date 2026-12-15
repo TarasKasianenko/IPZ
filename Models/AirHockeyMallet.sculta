@@ -1,0 +1,5 @@
+_base = cyl(0.5, 0.12, segs=28, axis=z) | bevel(top_rim, 0.025) | bevel(bottom_rim, 0.025)
+_rim = pipe(0.5, 0.42, 0.06, segs=28, at=(0, 0, -0.06)) | bevel(top_rim, 0.015)
+_stalk = cyl(0.16, 0.18, segs=18, axis=z, at=(0, 0, -0.14))
+_knob = cyl(0.24, 0.12, segs=20, axis=z, at=(0, 0, -0.24)) | bevel(top_rim, 0.03) | bevel(bottom_rim, 0.03)
+air_hockey_mallet = _base | add(_rim) | add(_stalk) | add(_knob) | smooth(35)

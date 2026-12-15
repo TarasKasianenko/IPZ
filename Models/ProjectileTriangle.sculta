@@ -1,0 +1,3 @@
+_r = 0.58
+_pts = [(_r * cos(k * 2 * pi / 3 + pi / 2), _r * sin(k * 2 * pi / 3 + pi / 2)) for k in range(3)]
+projectile_triangle = extrude2d(_pts, -0.3, 0.3) | bevel(top_rim, 0.04) | bevel(bottom_rim, 0.04)

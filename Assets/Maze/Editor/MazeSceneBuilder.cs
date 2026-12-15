@@ -65,11 +65,24 @@ namespace IPZ.Maze
 
             // Дошка, що нахиляється, і кулька на ній.
             var board = new GameObject("Board").transform;
-            var ball = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            ball.name = "Ball";
-            Object.DestroyImmediate(ball.GetComponent<Collider>());
+            var ballMesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/Resources/Models/MazeBall.obj");
+            GameObject ball;
+            if (ballMesh != null)
+            {
+                ball = new GameObject("Ball");
+                ball.AddComponent<MeshFilter>().sharedMesh = ballMesh;
+                var r = ball.AddComponent<MeshRenderer>();
+                r.sharedMaterial = ballMaterial;
+                r.shadowCastingMode = ShadowCastingMode.Off;
+            }
+            else
+            {
+                ball = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                ball.name = "Ball";
+                Object.DestroyImmediate(ball.GetComponent<Collider>());
+                ball.GetComponent<Renderer>().sharedMaterial = ballMaterial;
+            }
             ball.transform.SetParent(board, false);
-            ball.GetComponent<Renderer>().sharedMaterial = ballMaterial;
 
             // Інтерфейс: назва, рівень, час, падіння, підказки та індикатори нахилу для кожного гравця.
             var hud = new GameObject("HUD").transform;

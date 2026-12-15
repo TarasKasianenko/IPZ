@@ -1,0 +1,1 @@
+fort_block = box(1, 1, 1) | bevel(all, 0.05)

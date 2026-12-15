@@ -1,0 +1,1 @@
+projectile_ball = icosphere(0.42, subdiv=2) | smooth(45)

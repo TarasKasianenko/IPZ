@@ -572,6 +572,21 @@ namespace IPZ.Maze
         // Створює простий об'єкт рівня без колайдера (зіткнення рахуються вручну) і без тіней.
         Transform Primitive(PrimitiveType type, string name, Vector3 position, Material material)
         {
+            if (type == PrimitiveType.Cube)
+            {
+                var wallMesh = Resources.Load<Mesh>("Models/MazeWall");
+                if (wallMesh != null)
+                {
+                    var obj = new GameObject(name);
+                    obj.transform.SetParent(levelRoot, false);
+                    obj.transform.localPosition = position;
+                    obj.AddComponent<MeshFilter>().sharedMesh = wallMesh;
+                    var mr = obj.AddComponent<MeshRenderer>();
+                    mr.sharedMaterial = material;
+                    mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    return obj.transform;
+                }
+            }
             var go = GameObject.CreatePrimitive(type);
             go.name = name;
             Remove(go.GetComponent<Collider>());

@@ -181,12 +181,26 @@ namespace IPZ.Slingshot
             var root = new GameObject($"Slingshot {player + 1}").transform;
             root.position = new Vector3(0f, 0f, side * SlingZ);
 
-            Part(root, "Stem", fork, new Vector3(0f, 0.9f, 0f), new Vector3(0.32f, 1.8f, 0.32f), 0f);
-            // Роги нахилені на 20° назовні; кінчик кожного рога — точка кріплення гумки.
+            var forkMesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/Resources/Models/SlingshotFork.obj");
+            if (forkMesh != null)
+            {
+                var model = new GameObject("Fork");
+                model.transform.SetParent(root, false);
+                model.AddComponent<MeshFilter>().sharedMesh = forkMesh;
+                var renderer = model.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial = fork;
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
+            }
+            else
+            {
+                Part(root, "Stem", fork, new Vector3(0f, 0.9f, 0f), new Vector3(0.32f, 1.8f, 0.32f), 0f);
+                const float fallbackTilt = 20f, fallbackLen = 1.3f;
+                var fallbackHorn = new Vector2(0.25f, 2.35f);
+                Part(root, "Horn L", fork, new Vector3(-fallbackHorn.x, fallbackHorn.y, 0f), new Vector3(0.22f, fallbackLen, 0.26f), fallbackTilt);
+                Part(root, "Horn R", fork, new Vector3(fallbackHorn.x, fallbackHorn.y, 0f), new Vector3(0.22f, fallbackLen, 0.26f), -fallbackTilt);
+            }
             const float tilt = 20f, length = 1.3f;
             var hornCentre = new Vector2(0.25f, 2.35f);
-            Part(root, "Horn L", fork, new Vector3(-hornCentre.x, hornCentre.y, 0f), new Vector3(0.22f, length, 0.26f), tilt);
-            Part(root, "Horn R", fork, new Vector3(hornCentre.x, hornCentre.y, 0f), new Vector3(0.22f, length, 0.26f), -tilt);
             float dx = Mathf.Sin(tilt * Mathf.Deg2Rad) * length * 0.5f, dy = Mathf.Cos(tilt * Mathf.Deg2Rad) * length * 0.5f;
             tipA = Point(root, "Tip L", new Vector3(-hornCentre.x - dx, hornCentre.y + dy, -0.1f));
             tipB = Point(root, "Tip R", new Vector3(hornCentre.x + dx, hornCentre.y + dy, -0.1f));

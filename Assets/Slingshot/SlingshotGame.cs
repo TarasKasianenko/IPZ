@@ -152,6 +152,9 @@ namespace IPZ.Slingshot
         readonly int[] shotsTaken = new int[2];
         readonly bool[] ready = new bool[2];
 
+        Mesh blockMesh, targetMesh, hillMesh;
+        Mesh ballMesh, cubeMesh, triangleMesh, starMesh, wheelMesh;
+
         HandTrackingReceiver receiver;
         GameAudio gameAudio;
         PlayerHand[] hands;
@@ -229,6 +232,7 @@ namespace IPZ.Slingshot
             if (singlePlayer)
                 pouchRests[1].parent.gameObject.SetActive(false);
 
+            LoadMeshes();
             world = new GameObject("World").transform;
             BuildGround();
             BuildAimDots();
@@ -438,6 +442,18 @@ namespace IPZ.Slingshot
             }
         }
 
+        void LoadMeshes()
+        {
+            blockMesh = Resources.Load<Mesh>("Models/FortBlock");
+            targetMesh = Resources.Load<Mesh>("Models/TargetOrb");
+            hillMesh = Resources.Load<Mesh>("Models/HillRidge");
+            ballMesh = Resources.Load<Mesh>("Models/ProjectileBall");
+            cubeMesh = Resources.Load<Mesh>("Models/ProjectileCube");
+            triangleMesh = Resources.Load<Mesh>("Models/ProjectileTriangle");
+            starMesh = Resources.Load<Mesh>("Models/ProjectileStar");
+            wheelMesh = Resources.Load<Mesh>("Models/ProjectileWheel");
+        }
+
         // ---------- Побудова поля і фортець ----------
 
         /// Земля й пагорб у центрі. Обидва мають 2D-колайдери; ціль, що їх торкнулася, вважається збитою.
@@ -452,16 +468,15 @@ namespace IPZ.Slingshot
             var groundView = Visual(ground.transform, PrimitiveType.Cube, groundMaterial);
             groundView.localScale = new Vector3(40f, 3f, 80f);
 
-            var hillOutline = new[] { new Vector2(-2.3f, 0f), new Vector2(2.3f, 0f), new Vector2(0.9f, 2.2f), new Vector2(-0.9f, 2.2f) };
             var hill = new GameObject("Hill");
             hill.transform.SetParent(world, false);
-            hill.transform.SetPositionAndRotation(new Vector3(0f, -0.01f, 0f), Quaternion.Euler(0f, 90f, 0f));
-            var hillMesh = PrismMesh.Extrude(hillOutline, 24f, "Hill");
+            hill.transform.position = new Vector3(0f, -0.01f, 0f);
+            var mesh = hillMesh != null ? hillMesh : PrismMesh.Extrude(new[] { new Vector2(-2.3f, 0f), new Vector2(2.3f, 0f), new Vector2(0.9f, 2.2f), new Vector2(-0.9f, 2.2f) }, 24f, "Hill");
             var hillCollider = hill.AddComponent<MeshCollider>();
-            hillCollider.sharedMesh = hillMesh;
+            hillCollider.sharedMesh = mesh;
             hillCollider.convex = true;
             groundColliders.Add(hillCollider);
-            MeshVisual(hill.transform, hillMesh, groundMaterial);
+            MeshVisual(hill.transform, mesh, groundMaterial);
         }
 
         /// Пул маленьких кульок, якими під час прицілювання показується траєкторія польоту.
@@ -556,7 +571,7 @@ namespace IPZ.Slingshot
             var collider = go.AddComponent<BoxCollider>();
             collider.size = new Vector3(size.x, size.y, 0.9f);
             var rb = SetUpBody(go, size.x * size.y * density, false);
-            var visual = Visual(go.transform, PrimitiveType.Cube, look);
+            var visual = blockMesh != null ? MeshVisual(go.transform, blockMesh, look) : Visual(go.transform, PrimitiveType.Cube, look);
             visual.localScale = new Vector3(size.x, size.y, 0.9f);
 
             SetLayer(go, FortLayer + owner);
@@ -574,8 +589,11 @@ namespace IPZ.Slingshot
             var collider = go.AddComponent<SphereCollider>();
             collider.radius = FortPiece.TargetDiameter * 0.5f;
             var rb = SetUpBody(go, 0.6f, false);
-            var visual = Visual(go.transform, PrimitiveType.Sphere, targetMaterials[owner]);
-            visual.localScale = Vector3.one * FortPiece.TargetDiameter;
+            var visual = targetMesh != null
+                ? MeshVisual(go.transform, targetMesh, targetMaterials[owner])
+                : Visual(go.transform, PrimitiveType.Sphere, targetMaterials[owner]);
+            if (targetMesh == null)
+                visual.localScale = Vector3.one * FortPiece.TargetDiameter;
 
             SetLayer(go, FortLayer + owner);
             var body = go.AddComponent<SlingshotBody>();
@@ -599,18 +617,24 @@ namespace IPZ.Slingshot
                 case ShapeKind.Ball:
                 {
                     go.AddComponent<SphereCollider>().radius = 0.42f;
-                    Visual(go.transform, PrimitiveType.Sphere, material).localScale = Vector3.one * 0.84f;
+                    if (ballMesh != null)
+                        MeshVisual(go.transform, ballMesh, material);
+                    else
+                        Visual(go.transform, PrimitiveType.Sphere, material).localScale = Vector3.one * 0.84f;
                     break;
                 }
                 case ShapeKind.Cube:
                 {
                     go.AddComponent<BoxCollider>().size = Vector3.one * 0.8f;
-                    Visual(go.transform, PrimitiveType.Cube, material).localScale = Vector3.one * 0.8f;
+                    if (cubeMesh != null)
+                        MeshVisual(go.transform, cubeMesh, material);
+                    else
+                        Visual(go.transform, PrimitiveType.Cube, material).localScale = Vector3.one * 0.8f;
                     break;
                 }
                 case ShapeKind.Triangle:
                 {
-                    var mesh = PrismMesh.Extrude(PrismMesh.Regular(3, 0.58f), 0.6f, "Triangle");
+                    var mesh = triangleMesh != null ? triangleMesh : PrismMesh.Extrude(PrismMesh.Regular(3, 0.58f), 0.6f, "Triangle");
                     var col = go.AddComponent<MeshCollider>();
                     col.sharedMesh = mesh;
                     col.convex = true;
@@ -619,7 +643,7 @@ namespace IPZ.Slingshot
                 }
                 case ShapeKind.Star:
                 {
-                    var mesh = PrismMesh.Extrude(PrismMesh.Star(5, 0.62f, 0.28f), 0.5f, "Star");
+                    var mesh = starMesh != null ? starMesh : PrismMesh.Extrude(PrismMesh.Star(5, 0.62f, 0.28f), 0.5f, "Star");
                     var col = go.AddComponent<MeshCollider>();
                     col.sharedMesh = mesh;
                     col.convex = true;
@@ -629,9 +653,16 @@ namespace IPZ.Slingshot
                 default:
                 {
                     go.AddComponent<SphereCollider>().radius = 0.55f;
-                    var wheel = Visual(go.transform, PrimitiveType.Cylinder, material);
-                    wheel.localRotation = Quaternion.Euler(90f, 0f, 0f);
-                    wheel.localScale = new Vector3(1.1f, 0.25f, 1.1f);
+                    if (wheelMesh != null)
+                    {
+                        MeshVisual(go.transform, wheelMesh, material);
+                    }
+                    else
+                    {
+                        var wheel = Visual(go.transform, PrimitiveType.Cylinder, material);
+                        wheel.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                        wheel.localScale = new Vector3(1.1f, 0.25f, 1.1f);
+                    }
                     break;
                 }
             }

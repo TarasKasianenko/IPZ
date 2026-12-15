@@ -1,0 +1,1 @@
+projectile_cube = box(0.8, 0.8, 0.8) | bevel(all, 0.06)
