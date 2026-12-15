@@ -66,17 +66,16 @@ namespace IPZ.Lobby
                 return;
 
             font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            var (metalMap, metalNormal) = BrushedMetalTextures("ButtonMetal", 512, 0.08f, 0.35f);
-            var (slateMap, slateNormal) = SlateTileTextures("FloorSlate", 512);
-            buttonMaterial = LitTexturedMaterial("ButtonFlat", Color.white, metalMap, metalNormal, 0.52f, 0.58f, 0.35f);
-            panelMaterial = LitTexturedMaterial("Panel", ZutColors.Deep, metalMap, metalNormal, 0.4f, 0.52f, 0.25f);
-            floorMaterial = LitTexturedMaterial("Floor", ZutColors.Night, slateMap, slateNormal, 0.25f, 0.62f, 0.45f, 6f);
+            var (metalMap, metalNormal) = BrushedMetalTextures("ButtonMetal", 512, 0.03f, 0.18f);
+            buttonMaterial = LitTexturedMaterial("ButtonFlat", Color.white, metalMap, metalNormal, 0.45f, 0.52f, 0.15f);
+            panelMaterial = LitTexturedMaterial("Panel", ZutColors.Deep, metalMap, metalNormal, 0.35f, 0.48f, 0.12f);
+            floorMaterial = GetMaterial("Floor", ZutColors.Night, 0.25f);
             cursorMaterial = NeonStyle.Glow(MaterialFolder, "Cursor", ZutColors.White, 1f);
             rimMaterial = NeonStyle.Glow(MaterialFolder, "ButtonRim", ZutColors.Blue, 1.2f);
             greenGlow = NeonStyle.Glow(MaterialFolder, "GlowGreen", ZutColors.Green, 1.3f);
             blueGlow = NeonStyle.Glow(MaterialFolder, "GlowBlue", ZutColors.Blue, 1.3f);
             screenMaterial = NeonStyle.Screen(MaterialFolder);
-            frameMaterial = LitTexturedMaterial("CameraFrame", ZutColors.Night, metalMap, metalNormal, 0.4f, 0.5f, 0.2f);
+            frameMaterial = LitTexturedMaterial("CameraFrame", ZutColors.Night, metalMap, metalNormal, 0.35f, 0.48f, 0.12f);
 
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             RenderSettings.ambientMode = AmbientMode.Flat;
@@ -550,40 +549,25 @@ namespace IPZ.Lobby
             var pixels = new Color[size * size];
             for (int y = 0; y < size; y++)
             {
-                float rowNoise = Hash01(y, 17);
+                float rowNoise = SmoothNoise1D(y * 0.35f, 17);
                 for (int x = 0; x < size; x++)
                 {
-                    float fine = Hash01(x / 8 + y * 131, 41);
-                    float grain = Hash01(x + y * 577, 93);
-                    float h = 0.5f + (rowNoise - 0.5f) * streak + (fine - 0.5f) * 0.22f + (grain - 0.5f) * 0.1f;
+                    float fine = SmoothNoise1D(x * 0.04f + y * 1.7f, 41);
+                    float h = 0.5f + (rowNoise - 0.5f) * streak + (fine - 0.5f) * 0.15f;
                     heights[y * size + x] = h;
                     float shade = 1f - contrast * 0.5f + (h - 0.5f) * contrast;
                     pixels[y * size + x] = new Color(shade, shade, shade, 1f);
                 }
             }
-            return SavePbrPair(name, size, pixels, heights, 1.4f);
+            return SavePbrPair(name, size, pixels, heights, 0.8f);
         }
 
-        static (Texture2D albedo, Texture2D normal) SlateTileTextures(string name, int size)
+        static float SmoothNoise1D(float t, int seed)
         {
-            var heights = new float[size * size];
-            var pixels = new Color[size * size];
-            int tile = size / 4;
-            for (int y = 0; y < size; y++)
-            {
-                for (int x = 0; x < size; x++)
-                {
-                    int gx = x % tile, gy = y % tile;
-                    float edge = Mathf.Min(Mathf.Min(gx, tile - 1 - gx), Mathf.Min(gy, tile - 1 - gy));
-                    float seam = Mathf.Clamp01(edge / 4f);
-                    float grain = Hash01(x / 2 + y * 313, 71) * 0.12f + Hash01(x + y * 701, 19) * 0.08f;
-                    float h = seam * 0.85f + grain;
-                    heights[y * size + x] = h;
-                    float shade = Mathf.Lerp(0.45f, 0.96f, seam) * (0.9f + grain);
-                    pixels[y * size + x] = new Color(shade, shade, shade, 1f);
-                }
-            }
-            return SavePbrPair(name, size, pixels, heights, 2.2f);
+            int i = Mathf.FloorToInt(t);
+            float f = t - i;
+            f = f * f * (3f - 2f * f);
+            return Mathf.Lerp(Hash01(i, seed), Hash01(i + 1, seed), f);
         }
 
         static (Texture2D albedo, Texture2D normal) SavePbrPair(string name, int size, Color[] albedoPixels, float[] heights, float strength)
@@ -623,8 +607,17 @@ namespace IPZ.Lobby
             AssetDatabase.ImportAsset(albedoPath, ImportAssetOptions.ForceUpdate);
             AssetDatabase.ImportAsset(normalPath, ImportAssetOptions.ForceUpdate);
 
+            var albedoImporter = (TextureImporter)AssetImporter.GetAtPath(albedoPath);
+            albedoImporter.mipmapEnabled = true;
+            albedoImporter.filterMode = FilterMode.Trilinear;
+            albedoImporter.anisoLevel = 8;
+            albedoImporter.SaveAndReimport();
+
             var normalImporter = (TextureImporter)AssetImporter.GetAtPath(normalPath);
             normalImporter.textureType = TextureImporterType.NormalMap;
+            normalImporter.mipmapEnabled = true;
+            normalImporter.filterMode = FilterMode.Trilinear;
+            normalImporter.anisoLevel = 8;
             normalImporter.SaveAndReimport();
 
             return (AssetDatabase.LoadAssetAtPath<Texture2D>(albedoPath), AssetDatabase.LoadAssetAtPath<Texture2D>(normalPath));
@@ -692,6 +685,10 @@ namespace IPZ.Lobby
                 AssetDatabase.CreateAsset(material, path);
             }
             material.SetColor("_BaseColor", color);
+            material.SetTexture("_BaseMap", null);
+            material.SetTexture("_BumpMap", null);
+            material.DisableKeyword("_NORMALMAP");
+            material.SetFloat("_Metallic", 0f);
             material.SetFloat("_Smoothness", smoothness);
             EditorUtility.SetDirty(material);
             return material;
