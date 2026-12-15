@@ -594,80 +594,79 @@ namespace IPZ.Lobby
             return part.transform;
         }
 
-        // Процедурні текстури (без файлів-картинок): туманність із шуму кількох октав синусоїд.
+        // Процедурна туманність із багатооктавного fBM-шуму для реалістичних газових хмар.
         static Texture2D NebulaTexture(Color first, Color second, int seed)
         {
-            var random = new System.Random(seed);
-            var waves = new (int a, int b, float phase, float weight)[12];
-            for (int i = 0; i < waves.Length; i++)
+            return Generate(512, 512, TextureWrapMode.Repeat, (u, v) =>
             {
-                int octave = 1 + i / 3;
-                waves[i] = (random.Next(-octave, octave + 1), random.Next(-octave, octave + 1) | 1,
-                    (float)random.NextDouble() * 6.28f, 1f / octave);
-            }
-
-            float Field(float u, float v, int offset)
-            {
-                float sum = 0f, total = 0f;
-                for (int i = offset; i < waves.Length; i += 2)
-                {
-                    var w = waves[i];
-                    sum += Mathf.Sin(2f * Mathf.PI * (w.a * u + w.b * v) + w.phase) * w.weight;
-                    total += w.weight;
-                }
-                return sum / total * 0.5f + 0.5f;
-            }
-
-            return Generate(256, 256, TextureWrapMode.Repeat, (u, v) =>
-            {
-                float a = Mathf.Pow(Mathf.Clamp01(Field(u, v, 0) * 1.6f - 0.55f), 1.8f);
-                float b = Mathf.Pow(Mathf.Clamp01(Field(u, v, 1) * 1.6f - 0.6f), 1.8f);
+                float n1 = FbmSeamless(u * 3f, v * 3f, seed, 5);
+                float n2 = FbmSeamless(u * 4f + n1 * 0.4f, v * 4f - n1 * 0.3f, seed + 37, 5);
+                float a = Mathf.Pow(Mathf.Clamp01(n1 * 1.45f - 0.32f), 1.9f);
+                float b = Mathf.Pow(Mathf.Clamp01(n2 * 1.5f - 0.36f), 2.1f);
                 var c = first * a + second * b;
-                c.a = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
+                c.a = Mathf.Clamp01(Mathf.Max(c.r, Mathf.Max(c.g, c.b)) * 1.15f);
                 return c;
             });
         }
 
-        // Смугаста планета, як газовий гігант.
+        // Реалістичний газовий гігант: вихрові атмосферні смуги, шторми й потемніння до полюсів.
         static Texture2D PlanetTexture(Color light, Color dark)
         {
-            var random = new System.Random(light.GetHashCode());
-            float phase = (float)random.NextDouble() * 6.28f;
-            return Generate(256, 128, TextureWrapMode.Repeat, (u, v) =>
+            int seed = light.GetHashCode() & 0xFFFF;
+            var mid = Color.Lerp(dark, light, 0.52f);
+            var accent = Color.Lerp(light, ZutColors.White, 0.32f);
+            return Generate(512, 256, TextureWrapMode.Repeat, (u, v) =>
             {
-                float bands = Mathf.Sin(v * 18f + Mathf.Sin(u * 6.28f * 3f + phase) * 0.8f) * 0.5f + 0.5f;
-                float detail = Mathf.Sin(v * 47f + u * 6.28f * 2f + phase) * 0.15f;
-                var c = Color.Lerp(dark, light, Mathf.Clamp01(bands + detail));
+                float lon = u * 2f * Mathf.PI;
+                float lat = (v - 0.5f) * Mathf.PI;
+                Vector3 p = new Vector3(Mathf.Cos(lat) * Mathf.Cos(lon), Mathf.Sin(lat), Mathf.Cos(lat) * Mathf.Sin(lon));
+
+                float warp = Fbm3D(p * 2.4f, seed, 4) * 0.18f;
+                float fine = Fbm3D(p * 7.5f + new Vector3(warp, -warp, warp), seed + 19, 4);
+                float storm = Mathf.Pow(Mathf.Clamp01(Fbm3D(p * 4.2f, seed + 71, 3)), 3f);
+
+                float bandCoord = (v + warp * 0.55f) * 14f;
+                float band = Mathf.Sin(bandCoord) * 0.5f + 0.5f;
+                float subBand = Mathf.Sin(bandCoord * 2.7f + fine * 3f) * 0.5f + 0.5f;
+
+                float t = Mathf.Clamp01(band * 0.55f + subBand * 0.25f + fine * 0.3f - 0.1f);
+                var c = t < 0.5f ? Color.Lerp(dark, mid, t * 2f) : Color.Lerp(mid, light, (t - 0.5f) * 2f);
+                c = Color.Lerp(c, accent, storm * 0.45f);
+
+                float polar = Mathf.Clamp01(1f - Mathf.Pow(Mathf.Abs(v - 0.5f) * 2f, 3.2f) * 0.35f);
+                c *= polar;
                 c.a = 1f;
                 return c;
             });
         }
 
-        // Кам'янистий астероїд: освітлена куля з зернистістю й кратерами.
+        // Реалістичний кам'янистий астероїд: 3D fBM-рельєф, кратери з валами й тінями.
         static Texture2D RockTexture(Color color, int seed)
         {
             var random = new System.Random(seed);
-            var craters = new Vector3[14];
+            var craters = new Vector3[22];
             for (int i = 0; i < craters.Length; i++)
-                craters[i] = new Vector3((float)random.NextDouble(), 0.15f + 0.7f * (float)random.NextDouble(),
-                    0.02f + 0.05f * (float)random.NextDouble());
-            var light = new Vector3(-0.5f, 0.6f, -0.6f).normalized;
+                craters[i] = new Vector3((float)random.NextDouble(), 0.12f + 0.76f * (float)random.NextDouble(),
+                    0.018f + 0.055f * (float)random.NextDouble());
+            var light = new Vector3(-0.55f, 0.55f, -0.62f).normalized;
 
-            return Generate(128, 64, TextureWrapMode.Repeat, (u, v) =>
+            return Generate(256, 128, TextureWrapMode.Repeat, (u, v) =>
             {
                 float lon = u * 2f * Mathf.PI, lat = (v - 0.5f) * Mathf.PI;
                 var normal = new Vector3(Mathf.Cos(lat) * Mathf.Cos(lon), Mathf.Sin(lat), Mathf.Cos(lat) * Mathf.Sin(lon));
-                float lit = 0.35f + 0.85f * Mathf.Max(0f, Vector3.Dot(normal, -light));
-                float grain = 0.85f + 0.15f * Mathf.Sin(u * 97f + Mathf.Sin(v * 41f) * 3f) * Mathf.Sin(v * 73f + u * 13f);
+                float n = Fbm3D(normal * 5.2f, seed, 4);
+                float micro = Fbm3D(normal * 16f, seed + 53, 3);
+                float lit = 0.28f + 0.92f * Mathf.Max(0f, Vector3.Dot(normal, -light) + (n - 0.5f) * 0.35f);
+                float grain = 0.78f + 0.35f * n + 0.14f * (micro - 0.5f);
                 float crater = 1f;
                 foreach (var c in craters)
                 {
                     float du = Mathf.Min(Mathf.Abs(u - c.x), 1f - Mathf.Abs(u - c.x)) * 2f, dv = v - c.y;
                     float d = Mathf.Sqrt(du * du + dv * dv) / c.z;
                     if (d < 1f)
-                        crater = Mathf.Min(crater, 0.55f + 0.45f * d * d);
-                    else if (d < 1.3f)
-                        crater = Mathf.Max(crater, 1.15f);
+                        crater = Mathf.Min(crater, 0.45f + 0.55f * d * d);
+                    else if (d < 1.28f)
+                        crater = Mathf.Max(crater, 1.18f);
                 }
                 var result = color * lit * grain * crater;
                 result.a = 1f;
@@ -675,23 +674,23 @@ namespace IPZ.Lobby
             });
         }
 
-        // Тінь нічної сторони планети.
+        // Тінь нічної сторони планети з м'яким атмосферним термінатором.
         static Texture2D ShadeTexture()
         {
             var light = new Vector3(-0.55f, 0.5f, 0.67f).normalized;
-            return Generate(128, 128, TextureWrapMode.Clamp, (u, v) =>
+            return Generate(256, 256, TextureWrapMode.Clamp, (u, v) =>
             {
                 float x = u * 2f - 1f, y = v * 2f - 1f, r = Mathf.Sqrt(x * x + y * y);
                 if (r >= 1f)
                     return Color.clear;
                 var normal = new Vector3(x, y, Mathf.Sqrt(1f - r * r));
                 float lit = Mathf.Clamp01(Vector3.Dot(normal, light));
-                float edge = Mathf.Clamp01((1f - r) * 40f);
-                return new Color(0f, 0f, 0.02f, Mathf.Pow(1f - lit, 1.4f) * 0.93f * edge);
+                float edge = Mathf.Clamp01((1f - r) * 48f);
+                return new Color(0f, 0.01f, 0.04f, Mathf.Pow(1f - lit, 1.55f) * 0.94f * edge);
             });
         }
 
-        // М'яке світіння, зірка з променями, кільце хвилі, слід падаючої зірки.
+        // М'яке світіння, зірка з променями, багатосмугове кільце планети, слід падаючої зірки.
         static Texture2D HaloTexture() => Generate(128, 128, TextureWrapMode.Clamp, (u, v) =>
         {
             float r = Radius(u, v) * 1.45f;
@@ -706,8 +705,63 @@ namespace IPZ.Lobby
             return Gray(Mathf.Clamp01(core + 0.5f * spikes * spikes));
         });
 
-        static Texture2D RingTexture(float radius, float width) => Generate(128, 128, TextureWrapMode.Clamp,
-            (u, v) => Gray(Mathf.Exp(-Mathf.Pow((Radius(u, v) - radius) / width, 2f))));
+        static Texture2D RingTexture(float radius, float width) => Generate(256, 256, TextureWrapMode.Clamp, (u, v) =>
+        {
+            float r = Radius(u, v);
+            float envelope = Mathf.Exp(-Mathf.Pow((r - radius) / width, 2f));
+            float bands = 0.65f + 0.35f * Mathf.Sin((r - radius) * 75f) * Mathf.Cos((r - radius) * 32f);
+            float gap = 1f - 0.65f * Mathf.Exp(-Mathf.Pow((r - (radius + width * 0.25f)) / (width * 0.12f), 2f));
+            return Gray(envelope * bands * gap);
+        });
+
+        static float FbmSeamless(float x, float y, int seed, int octaves)
+        {
+            float sum = 0f, amp = 0.5f, freq = 1f, norm = 0f;
+            for (int i = 0; i < octaves; i++)
+            {
+                sum += amp * ValueNoise2D(x * freq, y * freq, seed + i * 17);
+                norm += amp;
+                amp *= 0.5f;
+                freq *= 2f;
+            }
+            return sum / norm;
+        }
+
+        static float Fbm3D(Vector3 p, int seed, int octaves)
+        {
+            float sum = 0f, amp = 0.5f, freq = 1f, norm = 0f;
+            for (int i = 0; i < octaves; i++)
+            {
+                float n1 = ValueNoise2D(p.x * freq + p.z * freq * 0.7f, p.y * freq - p.z * freq * 0.5f, seed + i * 31);
+                float n2 = ValueNoise2D(p.z * freq + p.y * freq * 0.6f, p.x * freq - p.y * freq * 0.4f, seed + i * 47);
+                sum += amp * (n1 + n2) * 0.5f;
+                norm += amp;
+                amp *= 0.5f;
+                freq *= 2f;
+            }
+            return sum / norm;
+        }
+
+        static float ValueNoise2D(float x, float y, int seed)
+        {
+            int ix = Mathf.FloorToInt(x), iy = Mathf.FloorToInt(y);
+            float fx = x - ix, fy = y - iy;
+            fx = fx * fx * (3f - 2f * fx);
+            fy = fy * fy * (3f - 2f * fy);
+            float a = Hash(ix, iy, seed), b = Hash(ix + 1, iy, seed);
+            float c = Hash(ix, iy + 1, seed), d = Hash(ix + 1, iy + 1, seed);
+            return Mathf.Lerp(Mathf.Lerp(a, b, fx), Mathf.Lerp(c, d, fx), fy);
+        }
+
+        static float Hash(int x, int y, int seed)
+        {
+            unchecked
+            {
+                int h = x * 374761393 + y * 668265263 + seed * 1442695041;
+                h = (h ^ (h >> 13)) * 1274126177;
+                return ((h ^ (h >> 16)) & 0x7FFFFFFF) / (float)0x7FFFFFFF;
+            }
+        }
 
         static Texture2D StreakTexture() => Generate(128, 16, TextureWrapMode.Clamp, (u, v) =>
         {

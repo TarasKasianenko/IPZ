@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using IPZ.AirHockey;
 using IPZ.Style;
@@ -65,17 +66,17 @@ namespace IPZ.Lobby
                 return;
 
             font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            // Кнопки — неосвітлюваний (Unlit) матеріал: колір кожної частини задається з коду,
-            // тож відтінки виходять точно такими, як задумано, незалежно від світла.
-            buttonMaterial = FlatMaterial("ButtonFlat");
-            panelMaterial = GetMaterial("Panel", ZutColors.Deep, 0.2f);
-            floorMaterial = GetMaterial("Floor", ZutColors.Night, 0.2f);
+            var (metalMap, metalNormal) = BrushedMetalTextures("ButtonMetal", 512, 0.08f, 0.35f);
+            var (slateMap, slateNormal) = SlateTileTextures("FloorSlate", 512);
+            buttonMaterial = LitTexturedMaterial("ButtonFlat", Color.white, metalMap, metalNormal, 0.52f, 0.58f, 0.35f);
+            panelMaterial = LitTexturedMaterial("Panel", ZutColors.Deep, metalMap, metalNormal, 0.4f, 0.52f, 0.25f);
+            floorMaterial = LitTexturedMaterial("Floor", ZutColors.Night, slateMap, slateNormal, 0.25f, 0.62f, 0.45f, 6f);
             cursorMaterial = NeonStyle.Glow(MaterialFolder, "Cursor", ZutColors.White, 1f);
-            rimMaterial = NeonStyle.Glow(MaterialFolder, "ButtonRim", ZutColors.Blue, 1.5f);
-            greenGlow = NeonStyle.Glow(MaterialFolder, "GlowGreen", ZutColors.Green, 2f);
-            blueGlow = NeonStyle.Glow(MaterialFolder, "GlowBlue", ZutColors.Blue, 2f);
+            rimMaterial = NeonStyle.Glow(MaterialFolder, "ButtonRim", ZutColors.Blue, 1.2f);
+            greenGlow = NeonStyle.Glow(MaterialFolder, "GlowGreen", ZutColors.Green, 1.3f);
+            blueGlow = NeonStyle.Glow(MaterialFolder, "GlowBlue", ZutColors.Blue, 1.3f);
             screenMaterial = NeonStyle.Screen(MaterialFolder);
-            frameMaterial = GetMaterial("CameraFrame", ZutColors.Night, 0.1f);
+            frameMaterial = LitTexturedMaterial("CameraFrame", ZutColors.Night, metalMap, metalNormal, 0.4f, 0.5f, 0.2f);
 
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             RenderSettings.ambientMode = AmbientMode.Flat;
@@ -180,11 +181,20 @@ namespace IPZ.Lobby
         static void BuildEnvironment(Transform parent)
         {
             var lightObject = new GameObject("Directional Light");
-            lightObject.transform.rotation = Quaternion.Euler(45f, -25f, 0f);
+            lightObject.transform.rotation = Quaternion.Euler(42f, -24f, 0f);
             var light = lightObject.AddComponent<Light>();
             light.type = LightType.Directional;
-            light.intensity = 1.1f;
+            light.color = new Color(0.95f, 0.97f, 1f);
+            light.intensity = 1.35f;
             light.shadows = LightShadows.None;
+
+            var rimLightObject = new GameObject("Rim Light");
+            rimLightObject.transform.rotation = Quaternion.Euler(-25f, 155f, 0f);
+            var rimLight = rimLightObject.AddComponent<Light>();
+            rimLight.type = LightType.Directional;
+            rimLight.color = new Color(0.6f, 0.78f, 1f);
+            rimLight.intensity = 0.55f;
+            rimLight.shadows = LightShadows.None;
 
             var floor = GameObject.CreatePrimitive(PrimitiveType.Plane);
             floor.name = "Floor";
@@ -504,6 +514,130 @@ namespace IPZ.Lobby
             }
             AssetDatabase.CreateAsset(mesh, path);
             return mesh;
+        }
+
+        static Material LitTexturedMaterial(string name, Color color, Texture2D albedo, Texture2D normal,
+            float metallic, float smoothness, float bumpScale, float tiling = 1f)
+        {
+            if (!AssetDatabase.IsValidFolder(MaterialFolder))
+                AssetDatabase.CreateFolder("Assets/Lobby", "Materials");
+            var path = $"{MaterialFolder}/{name}.mat";
+            var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            var lit = Shader.Find("Universal Render Pipeline/Lit");
+            if (material == null || material.shader != lit)
+            {
+                if (material != null)
+                    AssetDatabase.DeleteAsset(path);
+                material = new Material(lit);
+                AssetDatabase.CreateAsset(material, path);
+            }
+            material.SetColor("_BaseColor", color);
+            material.SetTexture("_BaseMap", albedo);
+            material.SetTextureScale("_BaseMap", new Vector2(tiling, tiling));
+            material.SetTexture("_BumpMap", normal);
+            material.SetTextureScale("_BumpMap", new Vector2(tiling, tiling));
+            material.SetFloat("_BumpScale", bumpScale);
+            material.EnableKeyword("_NORMALMAP");
+            material.SetFloat("_Metallic", metallic);
+            material.SetFloat("_Smoothness", smoothness);
+            EditorUtility.SetDirty(material);
+            return material;
+        }
+
+        static (Texture2D albedo, Texture2D normal) BrushedMetalTextures(string name, int size, float contrast, float streak)
+        {
+            var heights = new float[size * size];
+            var pixels = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                float rowNoise = Hash01(y, 17);
+                for (int x = 0; x < size; x++)
+                {
+                    float fine = Hash01(x / 8 + y * 131, 41);
+                    float grain = Hash01(x + y * 577, 93);
+                    float h = 0.5f + (rowNoise - 0.5f) * streak + (fine - 0.5f) * 0.22f + (grain - 0.5f) * 0.1f;
+                    heights[y * size + x] = h;
+                    float shade = 1f - contrast * 0.5f + (h - 0.5f) * contrast;
+                    pixels[y * size + x] = new Color(shade, shade, shade, 1f);
+                }
+            }
+            return SavePbrPair(name, size, pixels, heights, 1.4f);
+        }
+
+        static (Texture2D albedo, Texture2D normal) SlateTileTextures(string name, int size)
+        {
+            var heights = new float[size * size];
+            var pixels = new Color[size * size];
+            int tile = size / 4;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    int gx = x % tile, gy = y % tile;
+                    float edge = Mathf.Min(Mathf.Min(gx, tile - 1 - gx), Mathf.Min(gy, tile - 1 - gy));
+                    float seam = Mathf.Clamp01(edge / 4f);
+                    float grain = Hash01(x / 2 + y * 313, 71) * 0.12f + Hash01(x + y * 701, 19) * 0.08f;
+                    float h = seam * 0.85f + grain;
+                    heights[y * size + x] = h;
+                    float shade = Mathf.Lerp(0.45f, 0.96f, seam) * (0.9f + grain);
+                    pixels[y * size + x] = new Color(shade, shade, shade, 1f);
+                }
+            }
+            return SavePbrPair(name, size, pixels, heights, 2.2f);
+        }
+
+        static (Texture2D albedo, Texture2D normal) SavePbrPair(string name, int size, Color[] albedoPixels, float[] heights, float strength)
+        {
+            var folder = $"{MaterialFolder}/Textures";
+            if (!AssetDatabase.IsValidFolder(folder))
+                AssetDatabase.CreateFolder(MaterialFolder, "Textures");
+
+            var albedoPath = $"{folder}/{name}_Albedo.png";
+            var normalPath = $"{folder}/{name}_Normal.png";
+
+            var albedoTex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            albedoTex.SetPixels(albedoPixels);
+            albedoTex.Apply();
+            File.WriteAllBytes(albedoPath, albedoTex.EncodeToPNG());
+            Object.DestroyImmediate(albedoTex);
+
+            var normalPixels = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                int ym = (y - 1 + size) % size, yp = (y + 1) % size;
+                for (int x = 0; x < size; x++)
+                {
+                    int xm = (x - 1 + size) % size, xp = (x + 1) % size;
+                    float dx = (heights[y * size + xp] - heights[y * size + xm]) * strength;
+                    float dy = (heights[yp * size + x] - heights[ym * size + x]) * strength;
+                    var n = new Vector3(-dx, -dy, 1f).normalized;
+                    normalPixels[y * size + x] = new Color(n.x * 0.5f + 0.5f, n.y * 0.5f + 0.5f, n.z * 0.5f + 0.5f, 1f);
+                }
+            }
+            var normalTex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            normalTex.SetPixels(normalPixels);
+            normalTex.Apply();
+            File.WriteAllBytes(normalPath, normalTex.EncodeToPNG());
+            Object.DestroyImmediate(normalTex);
+
+            AssetDatabase.ImportAsset(albedoPath, ImportAssetOptions.ForceUpdate);
+            AssetDatabase.ImportAsset(normalPath, ImportAssetOptions.ForceUpdate);
+
+            var normalImporter = (TextureImporter)AssetImporter.GetAtPath(normalPath);
+            normalImporter.textureType = TextureImporterType.NormalMap;
+            normalImporter.SaveAndReimport();
+
+            return (AssetDatabase.LoadAssetAtPath<Texture2D>(albedoPath), AssetDatabase.LoadAssetAtPath<Texture2D>(normalPath));
+        }
+
+        static float Hash01(int x, int seed)
+        {
+            unchecked
+            {
+                int h = x * 374761393 + seed * 668265263;
+                h = (h ^ (h >> 13)) * 1274126177;
+                return ((h ^ (h >> 16)) & 0x7FFFFFFF) / (float)0x7FFFFFFF;
+            }
         }
 
         // Білий неосвітлюваний матеріал; справжні кольори задає MenuButton3D через MaterialPropertyBlock.
