@@ -840,6 +840,11 @@ namespace IPZ.Slingshot
 
             if (pulling)
             {
+                if (!pullByMouse && !pullByDepth && hand.HasDepth)
+                {
+                    pullByDepth = true;
+                    pullAnchorDepth = hand.Depth;
+                }
                 bool held = pullByMouse ? Input.GetMouseButton(0) : pinch;
                 var raw = pullByMouse ? MousePull() : pullByDepth ? DepthPull(hand) : HandPull(hand);
                 pull = ClampPull(raw);
