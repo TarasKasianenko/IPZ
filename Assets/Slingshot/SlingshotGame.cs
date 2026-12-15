@@ -109,13 +109,13 @@ namespace IPZ.Slingshot
 
         [Header("Camera behind the slingshot")]
         // Вид з-за рогатки: камера стоїть за спиною стрільця й дивиться крізь рогатку на фортецю суперника,
-        // тож «відвести руку до себе» й «цілитися вище» збігаються з тим, що видно на екрані. Клавіша C — вигляд збоку.
+        // тож «відвести руку до себе» й «цілитися вище» збігаються з тим, що видно на екрані.
         [SerializeField] bool behindView = true;
         [SerializeField, Tooltip("Наскільки камера позаду кишені рогатки. Власна фортеця стрільця, що стоїть позаду, на цей час ховається.")]
         float behindDistance = 6f;
         [SerializeField] float behindHeight = 3f;
-        [SerializeField, Tooltip("Зсув камери вбік (до глядача), щоб дугу траєкторії було видно, а не лише «в лоб».")]
-        float behindSide = 2.5f;
+        [SerializeField, Tooltip("Зсув камери вбік від лінії стрільби. Нуль — рівно за рогаткою.")]
+        float behindSide = 0f;
         [SerializeField, Tooltip("Ширший кут огляду з-за рогатки, щоб було видно і рогатку, і фортецю суперника.")]
         float behindFov = 50f;
         [SerializeField, Tooltip("На якій висоті фортеці суперника тримається погляд камери.")]
@@ -180,22 +180,21 @@ namespace IPZ.Slingshot
         Vector2 pouch;
         string turnNote = "";
 
-        // Початкове положення камери (вигляд збоку на все поле) і поточна точка, куди вона дивиться.
-        Vector3 sidePosition;
-        Quaternion sideRotation;
-        Vector3 lookPoint;
-        float sideFov;
-        // Інтерфейс, прив'язаний до камери, і його початкове положення та масштаб (для компенсації кута огляду).
-        Transform hud;
-        Vector3 hudPosition, hudScale;
-        // Чия фортеця зараз схована (камера стоїть у ній, за спиною стрільця); -1 — жодна, -2 — ще не застосовано.
-        int hiddenFort = -2;
+        // Шари: інтерфейс і текстури видів малює основна камера; фортеці та рогатки ховаються від камери одного гравця.
+        const int HudLayer = 5;
+        const int FortLayer = 8;
+        const int SlingLayer = 10;
+        const float ScreenQuadZ = -1f;
+
+        Camera[] playerCams;
+        RenderTexture[] viewTextures;
+        Transform[] viewQuads;
+        Transform[] dimQuads;
+        Transform[] dividers;
+        Vector3[] lookPoints;
+        int lastScreenWidth, lastScreenHeight;
         // Натяг мишею у вигляді з-за рогатки рахується від точки, де натиснули кнопку.
         Vector2 mouseStart;
-
-        // Інтерфейс сцени — це об'єкти у світі перед камерою. Щоб він їздив разом із камерою й не ховався
-        // за рогаткою, його прив'язуємо до камери й наближаємо в стільки ж разів, у скільки зменшуємо: на екрані він той самий.
-        const float HudCloser = 0.1f;
 
         int ShotLimit => singlePlayer ? singlePlayerShots : shotsPerPlayer;
 
@@ -223,23 +222,10 @@ namespace IPZ.Slingshot
             if (singlePlayer)
                 pouchRests[1].parent.gameObject.SetActive(false);
 
-            sidePosition = view.transform.position;
-            sideRotation = view.transform.rotation;
-            lookPoint = sidePosition + sideRotation * Vector3.forward * 20f;
-            sideFov = view.fieldOfView;
-            hud = GameObject.Find("HUD")?.transform;
-            if (hud != null)
-            {
-                hud.SetParent(view.transform, true);
-                hudPosition = hud.localPosition * HudCloser;
-                hudScale = hud.localScale * HudCloser;
-                hud.localPosition = hudPosition;
-                hud.localScale = hudScale;
-            }
-
             world = new GameObject("World").transform;
             BuildGround();
             BuildAimDots();
+            BuildViews();
             StartMatch();
             EnterWaiting();
         }
@@ -248,6 +234,10 @@ namespace IPZ.Slingshot
         {
             Time.fixedDeltaTime = defaultFixedDelta;
             Time.timeScale = 1f;
+            if (viewTextures != null)
+                foreach (var texture in viewTextures)
+                    if (texture != null)
+                        texture.Release();
         }
 
         void Update()
@@ -279,85 +269,165 @@ namespace IPZ.Slingshot
                 CullOutOfBounds();
                 UpdateDebris(Time.deltaTime);
             }
-            if (Input.GetKeyDown(KeyCode.C))
-                behindView = !behindView;
             UpdateSlingshots(dt);
             UpdateCamera(dt);
+            UpdateScreenLayout();
             UpdateView();
         }
 
-        // ---------- Камера ----------
+        // ---------- Вид від першого лиця (розділений екран) ----------
 
-        // Звідки й куди дивиться камера в кожному стані. Під час прицілювання — з-за рогатки на фортецю суперника;
-        // у польоті — услід за снарядом; після удару — на фортецю, щоб було видно руйнування.
-        // Очікування, пауза й підсумок показуються збоку, щоб було видно все поле.
-        void CameraGoal(out Vector3 position, out Vector3 look, out float fov)
+        // Де стоїть камера гравця p і куди вона дивиться: рівно за його рогаткою, крізь неї на фортецю суперника.
+        // Коли снаряд цього гравця летить, камера їде за ним, а після удару показує фортецю зблизька.
+        void CameraGoal(int p, out Vector3 position, out Vector3 look)
         {
-            position = sidePosition;
-            look = sidePosition + sideRotation * Vector3.forward * 20f;
-            fov = sideFov;
-            bool inTurn = state == State.Aiming || state == State.TurnIntro || state == State.Flying;
-            if (!behindView || !inTurn)
-                return;
-            fov = behindFov;
-
-            float facing = current == 0 ? 1f : -1f;
+            float facing = p == 0 ? 1f : -1f;
             var fort = new Vector3(facing * FortX, lookHeight, 0f);
-            var rest = pouchRests[current].position;
+            var rest = pouchRests[p].position;
             var behind = new Vector3(rest.x - facing * behindDistance, rest.y + behindHeight, -behindSide);
-
-            if (state != State.Flying)
-            {
-                position = behind;
-                look = fort;
+            position = behind;
+            look = fort;
+            if (state != State.Flying || p != current)
                 return;
-            }
 
-            // Снаряд летить: камера тримається позаду й трохи вище нього, але не далі, ніж за 6 одиниць до фортеці.
             if (projectile != null)
             {
-                var p = projectile.transform.position;
-                float x = facing > 0 ? Mathf.Clamp(p.x - behindDistance, behind.x, FortX - 6f)
-                    : Mathf.Clamp(p.x + behindDistance, -FortX + 6f, behind.x);
-                position = new Vector3(x, Mathf.Max(behind.y, p.y + 1.2f), -behindSide - 1f);
-                look = Vector3.Lerp(p, fort, 0.35f);
+                var pos = projectile.transform.position;
+                float x = facing > 0 ? Mathf.Clamp(pos.x - behindDistance, behind.x, FortX - 6f)
+                    : Mathf.Clamp(pos.x + behindDistance, -FortX + 6f, behind.x);
+                position = new Vector3(x, Mathf.Max(behind.y, pos.y + 1.2f), -behindSide);
+                look = Vector3.Lerp(pos, fort, 0.35f);
             }
             else
             {
-                position = new Vector3(facing * (FortX - 7f), 3.2f, -behindSide - 2f);
-                look = fort;
+                position = new Vector3(facing * (FortX - 7f), 3.2f, -behindSide);
             }
+        }
+
+        /// Кожен гравець бачить поле своїми очима на своїй половині екрана. Камери малюють у текстури, які
+        /// основна камера показує поруч з інтерфейсом. Власна фортеця гравця стоїть за камерою, а рогатка
+        /// суперника на лінії погляду, тому їх сховано шарами тільки для цієї камери. В одиночній грі одна
+        /// камера займає весь екран.
+        void BuildViews()
+        {
+            int count = singlePlayer ? 1 : 2;
+            playerCams = new Camera[count];
+            viewTextures = new RenderTexture[count];
+            viewQuads = new Transform[count];
+            dimQuads = new Transform[count];
+            lookPoints = new Vector3[count];
+
+            var hud = turnText.transform.parent;
+            SetLayer(hud.gameObject, HudLayer);
+            for (int p = 0; p < 2; p++)
+                SetLayer(pouchRests[p].parent.gameObject, SlingLayer + p);
+
+            var dimMaterial = new Material(messagePanel.GetComponent<Renderer>().sharedMaterial);
+            var dimColor = dimMaterial.GetColor("_BaseColor");
+            dimColor.a = 0.5f;
+            dimMaterial.SetColor("_BaseColor", dimColor);
+
+            for (int p = 0; p < count; p++)
+            {
+                var go = Instantiate(view.gameObject, world);
+                go.name = $"Player {p + 1} Camera";
+                go.tag = "Untagged";
+                var listener = go.GetComponent<AudioListener>();
+                if (listener != null)
+                    Destroy(listener);
+
+                var cam = go.GetComponent<Camera>();
+                cam.fieldOfView = behindFov;
+                cam.cullingMask = ~((1 << HudLayer) | (1 << (FortLayer + p)) | (1 << (SlingLayer + 1 - p)));
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.depth = view.depth - 10 + p;
+                playerCams[p] = cam;
+
+                CameraGoal(p, out var position, out var look);
+                go.transform.SetPositionAndRotation(position, Quaternion.LookRotation(look - position));
+                lookPoints[p] = look;
+
+                var screenMaterial = new Material(dotMaterials[0]);
+                screenMaterial.SetColor("_BaseColor", Color.white);
+                viewQuads[p] = Visual(hud, PrimitiveType.Quad, screenMaterial);
+                viewQuads[p].name = $"Player {p + 1} View";
+                dimQuads[p] = Visual(hud, PrimitiveType.Quad, dimMaterial);
+                dimQuads[p].name = $"Player {p + 1} Dim";
+                dimQuads[p].gameObject.SetActive(false);
+                SetLayer(viewQuads[p].gameObject, HudLayer);
+                SetLayer(dimQuads[p].gameObject, HudLayer);
+            }
+
+            dividers = new Transform[count == 2 ? 2 : 0];
+            for (int i = 0; i < dividers.Length; i++)
+            {
+                dividers[i] = Visual(hud, PrimitiveType.Quad, dotMaterials[i]);
+                dividers[i].name = $"Divider {i + 1}";
+                SetLayer(dividers[i].gameObject, HudLayer);
+            }
+
+            view.cullingMask = 1 << HudLayer;
+            lastScreenWidth = lastScreenHeight = 0;
+            UpdateScreenLayout();
+        }
+
+        static void SetLayer(GameObject root, int layer)
+        {
+            foreach (var t in root.GetComponentsInChildren<Transform>(true))
+                t.gameObject.layer = layer;
         }
 
         void UpdateCamera(float dt)
         {
-            CameraGoal(out var position, out var look, out float fov);
             float t = 1f - Mathf.Exp(-cameraSharpness * dt);
-            view.transform.position = Vector3.Lerp(view.transform.position, position, t);
-            lookPoint = Vector3.Lerp(lookPoint, look, t);
-            view.transform.rotation = Quaternion.LookRotation(lookPoint - view.transform.position);
-            view.fieldOfView = Mathf.Lerp(view.fieldOfView, fov, t);
-
-            // Камера з-за рогатки стоїть над власною фортецею стрільця; щоб та не закривала огляд, ховаємо її
-            // (лише зображення: фізика й цілі працюють як завжди).
-            bool behind = behindView && (state == State.Aiming || state == State.TurnIntro || state == State.Flying);
-            int hide = behind ? current : -1;
-            if (hide != hiddenFort)
+            for (int p = 0; p < playerCams.Length; p++)
             {
-                hiddenFort = hide;
-                foreach (var body in bodies)
-                    if (body != null)
-                        foreach (var r in body.GetComponentsInChildren<Renderer>())
-                            r.enabled = body.Owner != hide;
+                CameraGoal(p, out var position, out var look);
+                var tr = playerCams[p].transform;
+                tr.position = Vector3.Lerp(tr.position, position, t);
+                lookPoints[p] = Vector3.Lerp(lookPoints[p], look, t);
+                tr.rotation = Quaternion.LookRotation(lookPoints[p] - tr.position);
+            }
+        }
+
+        /// Розкладає текстури видів по екрану й перестворює їх, коли змінився розмір вікна.
+        void UpdateScreenLayout()
+        {
+            int count = playerCams.Length;
+            if (Screen.width != lastScreenWidth || Screen.height != lastScreenHeight)
+            {
+                lastScreenWidth = Screen.width;
+                lastScreenHeight = Screen.height;
+                int width = Mathf.Max(16, Screen.width / count);
+                int height = Mathf.Max(16, Screen.height);
+                for (int p = 0; p < count; p++)
+                {
+                    playerCams[p].targetTexture = null;
+                    if (viewTextures[p] != null)
+                        viewTextures[p].Release();
+                    viewTextures[p] = new RenderTexture(width, height, 24) { antiAliasing = 1 };
+                    playerCams[p].targetTexture = viewTextures[p];
+                    viewQuads[p].GetComponent<Renderer>().sharedMaterial.SetTexture("_BaseMap", viewTextures[p]);
+                }
             }
 
-            // Ширший кут огляду зменшує все на екрані; інтерфейс розтягуємо по x і y в стільки ж разів,
-            // щоб він лишався того самого розміру.
-            if (hud != null)
+            var camPosition = view.transform.position;
+            float depth = ScreenQuadZ - camPosition.z;
+            float halfHeight = depth * Mathf.Tan(view.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            float halfWidth = halfHeight * view.aspect;
+            float partWidth = halfWidth * 2f / count;
+            for (int p = 0; p < count; p++)
             {
-                float r = Mathf.Tan(view.fieldOfView * 0.5f * Mathf.Deg2Rad) / Mathf.Tan(sideFov * 0.5f * Mathf.Deg2Rad);
-                hud.localPosition = new Vector3(hudPosition.x * r, hudPosition.y * r, hudPosition.z);
-                hud.localScale = new Vector3(hudScale.x * r, hudScale.y * r, hudScale.z);
+                float x = camPosition.x - halfWidth + partWidth * (p + 0.5f);
+                viewQuads[p].position = new Vector3(x, camPosition.y, ScreenQuadZ);
+                viewQuads[p].localScale = new Vector3(partWidth, halfHeight * 2f, 1f);
+                dimQuads[p].position = new Vector3(x, camPosition.y, ScreenQuadZ - 0.2f);
+                dimQuads[p].localScale = viewQuads[p].localScale;
+            }
+            for (int i = 0; i < dividers.Length; i++)
+            {
+                dividers[i].position = new Vector3(camPosition.x + (i == 0 ? -0.06f : 0.06f), camPosition.y, ScreenQuadZ - 0.3f);
+                dividers[i].localScale = new Vector3(0.12f, halfHeight * 2f, 1f);
             }
         }
 
@@ -422,7 +492,6 @@ namespace IPZ.Slingshot
             points[0] = points[1] = 0;
             shotsTaken[0] = shotsTaken[1] = 0;
             current = 0;
-            hiddenFort = -2;
         }
 
         void ClearMatch()
@@ -483,6 +552,7 @@ namespace IPZ.Slingshot
             var visual = Visual(go.transform, PrimitiveType.Cube, look);
             visual.localScale = new Vector3(size.x, size.y, 0.9f);
 
+            SetLayer(go, FortLayer + owner);
             var body = go.AddComponent<SlingshotBody>();
             body.Init(this, BodyKind.Block, owner, health, 1f, 1f);
             bodies.Add(body);
@@ -500,6 +570,7 @@ namespace IPZ.Slingshot
             var visual = Visual(go.transform, PrimitiveType.Sphere, targetMaterials[owner]);
             visual.localScale = Vector3.one * FortPiece.TargetDiameter;
 
+            SetLayer(go, FortLayer + owner);
             var body = go.AddComponent<SlingshotBody>();
             body.Init(this, BodyKind.Target, owner, 1.6f, 1f, 1f);
             bodies.Add(body);
@@ -1157,6 +1228,8 @@ namespace IPZ.Slingshot
             }
 
             bool inTurn = state == State.Aiming || state == State.Flying || state == State.TurnIntro;
+            for (int p = 0; p < dimQuads.Length; p++)
+                dimQuads[p].gameObject.SetActive(inTurn && !singlePlayer && p != current);
             if (inTurn)
             {
                 var info = ShapeOf(sequence[Mathf.Clamp(shotsTaken[current] - (state == State.Flying ? 1 : 0), 0, sequence.Length - 1)]);
