@@ -199,13 +199,6 @@ namespace IPZ.Lobby
             floor.transform.localScale = new Vector3(6f, 1f, 6f);
             Object.DestroyImmediate(floor.GetComponent<Collider>());
             floor.GetComponent<Renderer>().sharedMaterial = floorMaterial;
-
-            for (int i = -3; i <= 3; i++)
-            {
-                var line = NeonStyle.GlowQuad($"Floor Line {i}", parent, new Vector3(i * 4f, -5.38f, 14f), new Vector2(0.05f, 40f),
-                    i < 0 ? greenGlow : i > 0 ? blueGlow : rimMaterial);
-                line.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
-            }
         }
 
         // Елементи заставки: великий заголовок, підказка, смужка прогресу і шаблони матеріалів для космосу.
