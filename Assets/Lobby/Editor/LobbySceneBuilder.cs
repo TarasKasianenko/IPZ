@@ -70,7 +70,7 @@ namespace IPZ.Lobby
             buttonMaterial = FlatMaterial("ButtonFlat");
             panelMaterial = GetMaterial("Panel", ZutColors.Deep, 0.2f);
             floorMaterial = GetMaterial("Floor", ZutColors.Night, 0.2f);
-            cursorMaterial = NeonStyle.Glow(MaterialFolder, "Cursor", Color.white, 1f);
+            cursorMaterial = NeonStyle.Glow(MaterialFolder, "Cursor", ZutColors.White, 1f);
             rimMaterial = NeonStyle.Glow(MaterialFolder, "ButtonRim", ZutColors.Blue, 1.5f);
             greenGlow = NeonStyle.Glow(MaterialFolder, "GlowGreen", ZutColors.Green, 2f);
             blueGlow = NeonStyle.Glow(MaterialFolder, "GlowBlue", ZutColors.Blue, 2f);
@@ -96,12 +96,12 @@ namespace IPZ.Lobby
             BuildEnvironment(menuRoot.transform);
 
             // Шапка: логотип ZUT, назва, двоколірна лінія і стан трекера.
-            var title = MakeText(menuRoot.transform, "Title", "Gesture Games", 2.4f, new Vector3(0.9f, 4.75f, 0f), Color.white, FontStyle.Bold);
-            title.GetComponent<MeshRenderer>().sharedMaterial = NeonStyle.NeonText(MaterialFolder, font, Color.white, 1.5f);
+            var title = MakeText(menuRoot.transform, "Title", "Gesture Games", 2.4f, new Vector3(0.9f, 4.75f, 0f), ZutColors.White, FontStyle.Bold);
+            title.GetComponent<MeshRenderer>().sharedMaterial = NeonStyle.NeonText(MaterialFolder, font, ZutColors.White, 1.15f);
             NeonStyle.Logo(menuRoot.transform, new Vector3(-5.7f, 4.75f, 0f), 1.35f);
             NeonStyle.GlowQuad("Underline Green", menuRoot.transform, new Vector3(-1.8f, 4.2f, 0f), new Vector2(5.35f, 0.07f), greenGlow);
             NeonStyle.GlowQuad("Underline Blue", menuRoot.transform, new Vector3(3.6f, 4.2f, 0f), new Vector2(5.35f, 0.07f), blueGlow);
-            var status = MakeText(menuRoot.transform, "Status", "", 0.85f, new Vector3(0f, 3.62f, 0f), Color.white);
+            var status = MakeText(menuRoot.transform, "Status", "", 0.85f, new Vector3(0f, 3.62f, 0f), ZutColors.Muted);
             var hint = "Złącz kciuk i palec wskazujący nad przyciskiem, aby go nacisnąć.";
             MakeText(menuRoot.transform, "Hint", hint, 0.75f, new Vector3(0f, -5.3f, 0f), ZutColors.Muted);
             var toast = MakeText(menuRoot.transform, "Toast", "", 0.8f, new Vector3(0f, 3.1f, -1.5f), ZutColors.Red);
@@ -209,11 +209,11 @@ namespace IPZ.Lobby
             var root = new GameObject("Attract");
             root.transform.SetParent(parent, false);
 
-            var title = MakeText(root.transform, "Title", "Gesture Games", 4f, new Vector3(0f, 1.2f, -1f), Color.white, FontStyle.Bold);
-            title.GetComponent<MeshRenderer>().sharedMaterial = NeonStyle.NeonText(MaterialFolder, font, Color.white, 1.5f);
+            var title = MakeText(root.transform, "Title", "Gesture Games", 4f, new Vector3(0f, 1.2f, -1f), ZutColors.White, FontStyle.Bold);
+            title.GetComponent<MeshRenderer>().sharedMaterial = NeonStyle.NeonText(MaterialFolder, font, ZutColors.White, 1.15f);
             NeonStyle.GlowQuad("Underline Green", root.transform, new Vector3(-3f, 0.2f, -1f), new Vector2(6f, 0.08f), greenGlow);
             NeonStyle.GlowQuad("Underline Blue", root.transform, new Vector3(3f, 0.2f, -1f), new Vector2(6f, 0.08f), blueGlow);
-            var prompt = MakeText(root.transform, "Prompt", "", 1.1f, new Vector3(0f, -1.2f, -1f), Color.white);
+            var prompt = MakeText(root.transform, "Prompt", "", 1.1f, new Vector3(0f, -1.2f, -1f), ZutColors.Muted);
 
             NeonStyle.GlowQuad("Progress Track", root.transform, new Vector3(0f, -2.2f, -1f), new Vector2(barWidth, 0.06f), rimMaterial);
             var fill = NeonStyle.GlowQuad("Progress Fill", root.transform, new Vector3(0f, -2.2f, -1.01f), new Vector2(0f, 0.16f), greenGlow);
@@ -295,9 +295,9 @@ namespace IPZ.Lobby
             board.transform.SetParent(panel.transform, false);
             NeonStyle.GlowFrame("Glow", panel.transform, new Vector3(0f, 0f, -0.16f), new Vector2(15f, 7.6f), 0.06f, blueGlow);
 
-            title = MakeText(panel.transform, "Title", "", 1.4f, new Vector3(0f, 3.1f, -0.2f), Color.white, FontStyle.Bold);
+            title = MakeText(panel.transform, "Title", "", 1.4f, new Vector3(0f, 3.1f, -0.2f), ZutColors.White, FontStyle.Bold);
             NeonStyle.GlowQuad("Title Line", panel.transform, new Vector3(0f, 2.58f, -0.17f), new Vector2(5f, 0.05f), greenGlow);
-            body = MakeText(panel.transform, "Body", "", 0.76f, new Vector3(0f, 0.05f, -0.2f), Color.white);
+            body = MakeText(panel.transform, "Body", "", 0.76f, new Vector3(0f, 0.05f, -0.2f), ZutColors.White);
 
             back = MakeButton(panel.transform, "Wstecz", MenuAction.Back, ZutColors.Green, new Vector2(4f, 0.95f), 1f);
             back.transform.localPosition = new Vector3(0f, -2.8f, -0.35f);
@@ -330,7 +330,7 @@ namespace IPZ.Lobby
             board.transform.SetParent(panel.transform, false);
             NeonStyle.GlowFrame("Glow", panel.transform, new Vector3(0f, 0f, -0.16f), new Vector2(17f, 7.6f), 0.06f, blueGlow);
 
-            MakeText(panel.transform, "Title", "Kamery", 1.3f, new Vector3(-6.2f, 3.3f, -0.2f), Color.white, FontStyle.Bold);
+            MakeText(panel.transform, "Title", "Kamery", 1.3f, new Vector3(-6.2f, 3.3f, -0.2f), ZutColors.White, FontStyle.Bold);
             var back = MakeButton(panel.transform, "Wstecz", MenuAction.Back, ZutColors.Green, new Vector2(2.8f, 0.85f), 0.9f);
             back.transform.localPosition = new Vector3(6.6f, 3.3f, -0.35f);
 
@@ -342,7 +342,7 @@ namespace IPZ.Lobby
             var scan = MakeButton(panel.transform, "Szukaj kamer", MenuAction.CameraScan, ZutColors.Blue, new Vector2(3.6f, 0.8f), 0.85f);
             scan.transform.localPosition = new Vector3(0f, -2.85f, -0.35f);
 
-            var status = MakeText(panel.transform, "Status", "", 0.8f, new Vector3(0f, 3.3f, -0.2f), Color.white);
+            var status = MakeText(panel.transform, "Status", "", 0.8f, new Vector3(0f, 3.3f, -0.2f), ZutColors.Muted);
 
             var so = new SerializedObject(settings);
             so.FindProperty("panel").objectReferenceValue = panel;
@@ -402,7 +402,7 @@ namespace IPZ.Lobby
             left.transform.localPosition = new Vector3(-1.9f, -1.8f, -0.35f);
             var right = MakeButton(column, ">", next, ZutColors.Blue, new Vector2(1f, 0.8f), 1f);
             right.transform.localPosition = new Vector3(1.9f, -1.8f, -0.35f);
-            label = MakeText(column, "Selected", "", 0.9f, new Vector3(0f, -1.8f, -0.3f), Color.white);
+            label = MakeText(column, "Selected", "", 0.9f, new Vector3(0f, -1.8f, -0.3f), ZutColors.White);
             return new[] { left, right };
         }
 

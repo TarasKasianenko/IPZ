@@ -30,7 +30,7 @@ namespace IPZ.Maze
 
             var floorMaterial = FloorMaterial();
             var wallMaterial = NeonStyle.GlowLit(ArtFolder, "Wall", ZutColors.Navy, ZutColors.Blue, 0.75f);
-            var ballMaterial = NeonStyle.GlowLit(ArtFolder, "Ball", Color.white, Color.white, 0.6f);
+            var ballMaterial = NeonStyle.GlowLit(ArtFolder, "Ball", ZutColors.White, ZutColors.White, 0.45f);
             var holeMaterial = NeonStyle.Glow(ArtFolder, "Hole", Color.black, 0f);
             holeMaterial.SetColor("_BaseColor", Color.black);
             var holeRimMaterial = NeonStyle.Glow(ArtFolder, "HoleRim", ZutColors.Red, 2f);
@@ -92,7 +92,7 @@ namespace IPZ.Maze
             var levelText = NeonStyle.Text(hud, "Level", "", 1f, new Vector3(-3.6f, 6.45f, HudZ), Color.white, FontStyle.Bold);
             var timerText = NeonStyle.Text(hud, "Timer", "", 1f, new Vector3(0f, 6.45f, HudZ), ZutColors.Muted);
             var fallsText = NeonStyle.Text(hud, "Falls", "", 1f, new Vector3(3.6f, 6.45f, HudZ), ZutColors.Light(ZutColors.Red));
-            var hintText = NeonStyle.Text(hud, "LostHandHint", "", 0.9f, new Vector3(0f, -6.75f, HudZ), ZutColors.Light(ZutColors.Red));
+            var hintText = NeonStyle.Text(hud, "LostHandHint", "", 0.9f, new Vector3(0f, -6.75f, HudZ), ZutColors.Muted);
 
             var yIndicator = Indicator(hud, "Tilt Y", new Vector3(-9f, -0.3f, HudZ), true, trackMaterial, greenGlow, out var yMarker);
             var yLabel = NeonStyle.Text(hud, "Y Label", "", 0.75f, new Vector3(-9f, 2.85f, HudZ), ZutColors.Light(ZutColors.Green), FontStyle.Bold);
@@ -116,7 +116,7 @@ namespace IPZ.Maze
                 NeonStyle.GlowQuad("Line Blue", panel.transform, new Vector3(0.25f, edge, -0.01f), new Vector2(0.5f, 0.06f / 4.2f), blueGlow);
             }
             var message = NeonStyle.Text(hud, "Message", "", 1.9f, new Vector3(0f, 0.75f, HudZ - 1.1f), Color.white, FontStyle.Bold);
-            message.GetComponent<MeshRenderer>().sharedMaterial = NeonStyle.NeonText(ArtFolder, message.font, Color.white, 1.5f);
+            message.GetComponent<MeshRenderer>().sharedMaterial = NeonStyle.NeonText(ArtFolder, message.font, ZutColors.White, 1.15f);
             var detail = NeonStyle.Text(hud, "Detail", "", 0.85f, new Vector3(0f, -0.9f, HudZ - 1.1f), ZutColors.Muted);
             message.transform.SetParent(panel.transform, true);
             detail.transform.SetParent(panel.transform, true);

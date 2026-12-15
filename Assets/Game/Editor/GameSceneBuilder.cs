@@ -38,8 +38,8 @@ namespace IPZ.AirHockey
 
             var surfaceMaterial = GetMaterial("TableSurface", "Universal Render Pipeline/Unlit", Color.white, tableTexture);
             var railMaterial = GetMaterial("Rail", "Universal Render Pipeline/Lit", ZutColors.Deep, null);
-            var slotMaterial = NeonStyle.Glow(ArtFolder, "GoalSlot", ZutColors.Red, 2f);
-            var puckMaterial = NeonStyle.Glow(ArtFolder, "Puck", Color.white, 2f);
+            var slotMaterial = NeonStyle.Glow(ArtFolder, "GoalSlot", ZutColors.Red, 1.3f);
+            var puckMaterial = NeonStyle.Glow(ArtFolder, "Puck", ZutColors.White, 1.3f);
             var malletMaterials = new[]
             {
                 GetMaterial("Mallet1", "Universal Render Pipeline/Lit", ZutColors.Player(0), null),
@@ -47,13 +47,13 @@ namespace IPZ.AirHockey
             };
             var knobMaterials = new[]
             {
-                NeonStyle.Glow(ArtFolder, "Knob1", ZutColors.Player(0), 2.4f),
-                NeonStyle.Glow(ArtFolder, "Knob2", ZutColors.Player(1), 2.4f),
+                NeonStyle.Glow(ArtFolder, "Knob1", ZutColors.Player(0), 1.35f),
+                NeonStyle.Glow(ArtFolder, "Knob2", ZutColors.Player(1), 1.35f),
             };
             var glowMaterials = new[]
             {
-                NeonStyle.Glow(ArtFolder, "Glow1", ZutColors.Player(0), 2f),
-                NeonStyle.Glow(ArtFolder, "Glow2", ZutColors.Player(1), 2f),
+                NeonStyle.Glow(ArtFolder, "Glow1", ZutColors.Player(0), 1.25f),
+                NeonStyle.Glow(ArtFolder, "Glow2", ZutColors.Player(1), 1.25f),
             };
             var screenMaterial = NeonStyle.Screen(ArtFolder);
             var panelMaterial = GetTransparent("MessagePanel", "Universal Render Pipeline/Unlit", new Color(ZutColors.Night.r, ZutColors.Night.g, ZutColors.Night.b, 0.86f));
@@ -92,10 +92,10 @@ namespace IPZ.AirHockey
             var malletB = MakeMallet("Mallet Right", malletMaterials[1], knobMaterials[1]);
 
             var score = MakeText(null, "Score", "0 : 0", 2.6f, new Vector3(0f, 4.9f, -4f), Color.white, FontStyle.Bold);
-            score.GetComponent<MeshRenderer>().sharedMaterial = NeonStyle.NeonText(ArtFolder, font, Color.white, 1.5f);
+            score.GetComponent<MeshRenderer>().sharedMaterial = NeonStyle.NeonText(ArtFolder, font, ZutColors.White, 1.15f);
             var timer = MakeText(null, "Timer", "3:00", 1f, new Vector3(0f, 3.95f, -4f), ZutColors.Muted);
             var names = MakeText(null, "Names", "", 1.1f, new Vector3(0f, 4.9f, -4f), ZutColors.Muted);
-            var hint = MakeText(null, "LostHandHint", "", 1f, new Vector3(0f, -5.68f, -4f), ZutColors.Red);
+            var hint = MakeText(null, "LostHandHint", "", 1f, new Vector3(0f, -5.68f, -4f), ZutColors.Muted);
             NeonStyle.Logo(null, new Vector3(0f, CentreY, 0.45f), 1.45f);
 
             var panel = MakeQuad("MessagePanel", null, new Vector3(0f, CentreY, -3f), new Vector2(15f, 4.4f), panelMaterial);

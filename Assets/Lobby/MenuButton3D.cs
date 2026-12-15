@@ -52,11 +52,11 @@ namespace IPZ.Lobby
             restPosition = visual.localPosition;
             baseScale = transform.localScale;
 
-            // Усі відтінки беруться з одного кольору, тому кнопка виглядає «однокольоровою».
-            faceColor = Color.Lerp(color, Color.white, 0.2f);
-            innerColor = Color.Lerp(color, Color.white, 0.32f);
-            bottomColor = Color.Lerp(color, Color.black, 0.45f);
-            textColor = Color.Lerp(color, Color.black, 0.62f);
+            // Усі відтінки тримаються в спокійній, однорідній гамі ZUT без різкого контрасту.
+            faceColor = Color.Lerp(color, ZutColors.Deep, 0.25f);
+            innerColor = Color.Lerp(color, ZutColors.White, 0.14f);
+            bottomColor = Color.Lerp(color, ZutColors.Night, 0.55f);
+            textColor = ZutColors.White;
 
             label.color = textColor;
             if (extraTexts != null)
@@ -87,9 +87,9 @@ namespace IPZ.Lobby
             visual.localPosition = restPosition + new Vector3(0f, -lift * 0.85f, lift * 0.5f) * pressAmount;
             transform.localScale = baseScale * Mathf.Lerp(1f, hoverScale, hoverAmount * (1f - pressAmount));
 
-            float glow = hoverAmount * 0.14f;
-            faceBlock.SetColor(BaseColor, Color.Lerp(faceColor, Color.white, glow));
-            innerBlock.SetColor(BaseColor, Color.Lerp(innerColor, Color.white, glow));
+            float glow = hoverAmount * 0.12f;
+            faceBlock.SetColor(BaseColor, Color.Lerp(faceColor, ZutColors.White, glow));
+            innerBlock.SetColor(BaseColor, Color.Lerp(innerColor, ZutColors.White, glow * 1.2f));
             bottomBlock.SetColor(BaseColor, bottomColor);
             face.SetPropertyBlock(faceBlock);
             inner.SetPropertyBlock(innerBlock);

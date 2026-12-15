@@ -33,30 +33,30 @@ namespace IPZ.Slingshot
                 AssetDatabase.CreateFolder("Assets/Slingshot", "Art");
 
             // Матеріали: блоки й снаряди освітлювані (Lit) з легким світінням, цілі й точки світяться (bloom).
-            var wood = NeonStyle.GlowLit(ArtFolder, "Wood", new Color(0.78f, 0.5f, 0.24f), new Color(0.9f, 0.55f, 0.2f), 0.35f);
-            var glass = NeonStyle.GlowLit(ArtFolder, "Glass", new Color(0.6f, 0.88f, 1f), new Color(0.4f, 0.75f, 1f), 0.7f);
-            var stone = NeonStyle.GlowLit(ArtFolder, "Stone", new Color(0.52f, 0.55f, 0.62f), new Color(0.6f, 0.65f, 0.75f), 0.15f);
+            var wood = NeonStyle.GlowLit(ArtFolder, "Wood", Color.Lerp(new Color(0.55f, 0.42f, 0.30f), ZutColors.Deep, 0.3f), new Color(0.65f, 0.48f, 0.34f), 0.18f);
+            var glass = NeonStyle.GlowLit(ArtFolder, "Glass", Color.Lerp(ZutColors.Blue, ZutColors.White, 0.45f), ZutColors.Blue, 0.35f);
+            var stone = NeonStyle.GlowLit(ArtFolder, "Stone", Color.Lerp(ZutColors.Deep, ZutColors.Muted, 0.35f), ZutColors.Muted, 0.12f);
             var ground = NeonStyle.GlowLit(ArtFolder, "Ground", Color.Lerp(ZutColors.Deep, ZutColors.Navy, 0.45f), ZutColors.Navy, 0.25f);
             var fork = NeonStyle.GlowLit(ArtFolder, "Fork", ZutColors.Navy, ZutColors.Blue, 0.45f);
             var targets = new[]
             {
-                NeonStyle.Glow(ArtFolder, "Target1", ZutColors.Player(0), 2.2f),
-                NeonStyle.Glow(ArtFolder, "Target2", ZutColors.Player(1), 2.2f),
+                NeonStyle.Glow(ArtFolder, "Target1", ZutColors.Player(0), 1.35f),
+                NeonStyle.Glow(ArtFolder, "Target2", ZutColors.Player(1), 1.35f),
             };
             var projectiles = new[]
             {
-                NeonStyle.GlowLit(ArtFolder, "Projectile1", Color.white, ZutColors.Player(0), 0.9f),
-                NeonStyle.GlowLit(ArtFolder, "Projectile2", Color.white, ZutColors.Player(1), 0.9f),
+                NeonStyle.GlowLit(ArtFolder, "Projectile1", ZutColors.Light(ZutColors.Player(0)), ZutColors.Player(0), 0.55f),
+                NeonStyle.GlowLit(ArtFolder, "Projectile2", ZutColors.Light(ZutColors.Player(1)), ZutColors.Player(1), 0.55f),
             };
             var dots = new[]
             {
-                NeonStyle.Glow(ArtFolder, "Dot1", ZutColors.Player(0), 2f),
-                NeonStyle.Glow(ArtFolder, "Dot2", ZutColors.Player(1), 2f),
+                NeonStyle.Glow(ArtFolder, "Dot1", ZutColors.Player(0), 1.25f),
+                NeonStyle.Glow(ArtFolder, "Dot2", ZutColors.Player(1), 1.25f),
             };
             var glows = new[]
             {
-                NeonStyle.Glow(ArtFolder, "Glow1", ZutColors.Player(0), 2f),
-                NeonStyle.Glow(ArtFolder, "Glow2", ZutColors.Player(1), 2f),
+                NeonStyle.Glow(ArtFolder, "Glow1", ZutColors.Player(0), 1.25f),
+                NeonStyle.Glow(ArtFolder, "Glow2", ZutColors.Player(1), 1.25f),
             };
             var screenMaterial = NeonStyle.Screen(ArtFolder);
             var panelMaterial = Transparent("MessagePanel", new Color(ZutColors.Night.r, ZutColors.Night.g, ZutColors.Night.b, 0.86f));
@@ -97,15 +97,15 @@ namespace IPZ.Slingshot
             // Верхній ряд: логотип і назва зліва, чий хід — по центру, мініатюра камери справа.
             // Нижче: рахунок гравців по краях, опис снаряда й підказка по центру.
             NeonStyle.Logo(hud, new Vector3(-11.1f, 11.9f, HudZ), 1.3f);
-            var title = NeonStyle.Text(hud, "Title", "Proca", 1.8f, new Vector3(-10.2f, 11.9f, HudZ), Color.white, FontStyle.Bold);
+            var title = NeonStyle.Text(hud, "Title", "Proca", 1.8f, new Vector3(-10.2f, 11.9f, HudZ), ZutColors.White, FontStyle.Bold);
             title.anchor = TextAnchor.MiddleLeft;
             var score1 = NeonStyle.Text(hud, "Score 1", "", 1f, new Vector3(-11.7f, 10.35f, HudZ), ZutColors.Light(ZutColors.Player(0)), FontStyle.Bold);
             score1.anchor = TextAnchor.MiddleLeft;
             var score2 = NeonStyle.Text(hud, "Score 2", "", 1f, new Vector3(11.7f, 10.35f, HudZ), ZutColors.Light(ZutColors.Player(1)), FontStyle.Bold);
             score2.anchor = TextAnchor.MiddleRight;
-            var turn = NeonStyle.Text(hud, "Turn", "", 1.35f, new Vector3(0f, 12f, HudZ), Color.white, FontStyle.Bold);
+            var turn = NeonStyle.Text(hud, "Turn", "", 1.35f, new Vector3(0f, 12f, HudZ), ZutColors.White, FontStyle.Bold);
             var shape = NeonStyle.Text(hud, "Shape", "", 0.95f, new Vector3(0f, 11.2f, HudZ), ZutColors.Muted);
-            var hint = NeonStyle.Text(hud, "Hint", "", 1f, new Vector3(0f, 9.5f, HudZ), Color.white);
+            var hint = NeonStyle.Text(hud, "Hint", "", 1f, new Vector3(0f, 9.5f, HudZ), ZutColors.Muted);
 
             // Центральна панель повідомлень (очікування, хід, пауза, підсумок), як у «Labiryncie».
             var panel = GameObject.CreatePrimitive(PrimitiveType.Quad);
@@ -120,8 +120,8 @@ namespace IPZ.Slingshot
                 NeonStyle.GlowQuad("Line Green", panel.transform, new Vector3(-0.25f, edge, -0.01f), new Vector2(0.5f, 0.06f / 5f), glows[0]);
                 NeonStyle.GlowQuad("Line Blue", panel.transform, new Vector3(0.25f, edge, -0.01f), new Vector2(0.5f, 0.06f / 5f), glows[1]);
             }
-            var message = NeonStyle.Text(hud, "Message", "", 2.3f, new Vector3(0f, 6.95f, HudZ - 1.1f), Color.white, FontStyle.Bold);
-            message.GetComponent<MeshRenderer>().sharedMaterial = NeonStyle.NeonText(ArtFolder, message.font, Color.white, 1.5f);
+            var message = NeonStyle.Text(hud, "Message", "", 2.3f, new Vector3(0f, 6.95f, HudZ - 1.1f), ZutColors.White, FontStyle.Bold);
+            message.GetComponent<MeshRenderer>().sharedMaterial = NeonStyle.NeonText(ArtFolder, message.font, ZutColors.White, 1.15f);
             var detail = NeonStyle.Text(hud, "Detail", "", 1f, new Vector3(0f, 5.05f, HudZ - 1.1f), ZutColors.Muted);
             message.transform.SetParent(panel.transform, true);
             detail.transform.SetParent(panel.transform, true);

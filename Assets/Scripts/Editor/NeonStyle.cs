@@ -153,7 +153,7 @@ namespace IPZ.Style
             }
             material.shader = font.material.shader;
             material.mainTexture = font.material.mainTexture;
-            material.SetColor("_Color", ZutColors.Glow(color, intensity));
+            material.SetColor("_Color", ZutColors.Glow(color, Mathf.Min(intensity, 1.2f)));
             EditorUtility.SetDirty(material);
             return material;
         }
@@ -214,7 +214,7 @@ namespace IPZ.Style
                 AssetDatabase.CreateAsset(material, LogoMaterialPath);
             }
             material.SetTexture("_BaseMap", texture);
-            material.SetColor("_BaseColor", ZutColors.Glow(Color.white, 2.5f));
+            material.SetColor("_BaseColor", ZutColors.Glow(ZutColors.White, 1.25f));
             material.SetFloat("_Surface", 1f);
             material.SetFloat("_Blend", 0f);
             material.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
