@@ -73,7 +73,7 @@ namespace IPZ.Lobby
         // Скільки тримати руку, щоб прокинутися, і через скільки секунд бездіяльності знову показати заставку.
         [Header("Timing")]
         [SerializeField] float wakeSeconds = 1.2f;
-        [SerializeField] float idleSeconds = 45f;
+        [SerializeField] float idleSeconds = 30f;
 
         // Кількість і поведінка космічних об'єктів.
         [Header("Space")]
@@ -119,10 +119,11 @@ namespace IPZ.Lobby
         Vector3 lastMouse;
 
         // Чи показується заставка; подія Started сповіщає меню, що воно сховане й треба скинути його стан.
+        public static bool ForceNextStart { get; set; }
         public bool IsActive { get; private set; }
         public event Action Started;
 
-        // Створюємо весь космос один раз; при першому запуску показуємо заставку.
+        // Створюємо весь космос один раз; при першому запуску або після бездіяльності в грі показуємо заставку.
         void Awake()
         {
             receiver = GetComponent<HandTrackingReceiver>();
@@ -135,7 +136,9 @@ namespace IPZ.Lobby
             SpawnStars();
             SpawnAsteroids();
             SpawnEffects();
-            SetActive(!startedOnce);
+            bool showAttract = !startedOnce || ForceNextStart;
+            ForceNextStart = false;
+            SetActive(showAttract);
             startedOnce = true;
         }
 

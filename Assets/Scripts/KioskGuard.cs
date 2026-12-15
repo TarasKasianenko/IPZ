@@ -1,10 +1,21 @@
+using IPZ.Lobby;
+using IPZ.Tracking;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace IPZ
 {
     public class KioskGuard : MonoBehaviour
     {
+        const float GameIdleSeconds = 45f;
+        const string LobbyScene = "Lobby";
+
         static bool allowQuit;
+
+        readonly Vector3[] handPoints = new Vector3[HandTrackingReceiver.LandmarkCount];
+        HandTrackingReceiver receiver;
+        Vector3 lastMouse;
+        float lastActivity;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Init()
@@ -16,9 +27,25 @@ namespace IPZ
             go.AddComponent<KioskGuard>();
         }
 
-        void Awake() => Application.wantsToQuit += OnWantsToQuit;
+        void Awake()
+        {
+            Application.wantsToQuit += OnWantsToQuit;
+            SceneManager.sceneLoaded += OnSceneLoaded;
+            lastMouse = Input.mousePosition;
+            lastActivity = Time.unscaledTime;
+        }
 
-        void OnDestroy() => Application.wantsToQuit -= OnWantsToQuit;
+        void OnDestroy()
+        {
+            Application.wantsToQuit -= OnWantsToQuit;
+            SceneManager.sceneLoaded -= OnSceneLoaded;
+        }
+
+        void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+        {
+            receiver = FindFirstObjectByType<HandTrackingReceiver>();
+            lastActivity = Time.unscaledTime;
+        }
 
         static bool OnWantsToQuit() => allowQuit;
 
@@ -39,7 +66,35 @@ namespace IPZ
 #else
                 Application.Quit();
 #endif
+                return;
             }
+
+            if (HasActivity())
+                lastActivity = Time.unscaledTime;
+
+            if (SceneManager.GetActiveScene().name != LobbyScene && Time.unscaledTime - lastActivity >= GameIdleSeconds)
+            {
+                Time.timeScale = 1f;
+                AttractMode.ForceNextStart = true;
+                lastActivity = Time.unscaledTime;
+                SceneManager.LoadScene(LobbyScene);
+            }
+        }
+
+        bool HasActivity()
+        {
+            if (Input.mousePosition != lastMouse || Input.GetMouseButton(0) || Input.anyKey || Input.mouseScrollDelta.y != 0f)
+            {
+                lastMouse = Input.mousePosition;
+                return true;
+            }
+            if (receiver != null)
+            {
+                for (int i = 0; i < HandTrackingReceiver.HandCount; i++)
+                    if (receiver.TryGetHand(i, handPoints))
+                        return true;
+            }
+            return false;
         }
     }
 }
