@@ -272,9 +272,6 @@ namespace IPZ.Lobby
                         "Sterowanie gestami dłoni:\n" +
                         "kamera, MediaPipe Hand Landmarker i Unity.");
                     break;
-                case MenuAction.Quit:
-                    Quit();
-                    break;
                 case MenuAction.Cameras:
                     cameras.Open();
                     break;
@@ -318,17 +315,6 @@ namespace IPZ.Lobby
                 toastText.text = $"Scena „{sceneName}” nie została jeszcze dodana do Build Settings";
                 toastUntil = Time.unscaledTime + 3f;
             }
-        }
-
-        // Вихід: у редакторі зупиняє Play Mode, у зібраній грі закриває програму.
-        void Quit()
-        {
-            PlayerPrefs.Save();
-#if UNITY_EDITOR
-            UnityEditor.EditorApplication.isPlaying = false;
-#else
-            Application.Quit();
-#endif
         }
 
         string PlayersText() => $"Gracze: {players}";

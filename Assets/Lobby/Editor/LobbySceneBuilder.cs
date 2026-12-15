@@ -40,7 +40,6 @@ namespace IPZ.Lobby
             ("Dźwięk: włączony", MenuAction.Sound),
             ("Pełny ekran", MenuAction.Fullscreen),
             ("O projekcie", MenuAction.About),
-            ("Wyjście", MenuAction.Quit),
         };
 
         // Розміри й відступи сітки (світові одиниці, камера дивиться з z = -10).
@@ -121,9 +120,7 @@ namespace IPZ.Lobby
                 int row = i / SettingColumns, column = i % SettingColumns;
                 // Скільки кнопок у цьому ряду (останній може бути неповним) — щоб відцентрувати ряд.
                 int inRow = Mathf.Min(SettingColumns, Settings.Length - row * SettingColumns);
-                // «Wyjście» червона, решта сині — все в палітрі ZUT.
-                var color = Settings[i].action == MenuAction.Quit ? ZutColors.Red : ZutColors.Blue;
-                var button = MakeButton(grid, Settings[i].text, Settings[i].action, color, SettingSize, 0.74f);
+                var button = MakeButton(grid, Settings[i].text, Settings[i].action, ZutColors.Blue, SettingSize, 0.74f);
                 button.transform.localPosition = new Vector3(
                     (column - (inRow - 1) * 0.5f) * SettingSpacingX, FirstSettingRowY - row * SettingSpacingY, 0f);
                 buttons.Add(button);
