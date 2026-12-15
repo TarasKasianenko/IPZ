@@ -25,6 +25,7 @@ namespace IPZ.AirHockey
         [SerializeField] TextMesh scoreText;
         [SerializeField] TextMesh timerText;
         [SerializeField] TextMesh namesText;
+        [SerializeField] TextMesh rightNameText;
         [SerializeField] TextMesh messageText;
         [SerializeField] TextMesh detailText;
         [SerializeField] TextMesh hintText;
@@ -109,7 +110,15 @@ namespace IPZ.AirHockey
             physics.MalletHit += gameAudio.PlayMallet;
             physics.WallHit += gameAudio.PlayWall;
 
-            namesText.text = HasComputer ? "Gracz 1                    Komputer" : "Gracz 1                    Gracz 2";
+            if (rightNameText != null)
+            {
+                namesText.text = "Gracz 1";
+                rightNameText.text = HasComputer ? "Komputer" : "Gracz 2";
+            }
+            else
+            {
+                namesText.text = HasComputer ? "Gracz 1                    Komputer" : "Gracz 1                    Gracz 2";
+            }
             float needed = viewHalfWidth / gameCamera.aspect;
             // На вузьких екранах камера віддаляється, щоб весь стіл поміщався по ширині.
             gameCamera.orthographicSize = Mathf.Max(gameCamera.orthographicSize, needed);

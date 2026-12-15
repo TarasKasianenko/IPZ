@@ -91,10 +91,19 @@ namespace IPZ.AirHockey
             var malletA = MakeMallet("Mallet Left", malletMaterials[0], knobMaterials[0]);
             var malletB = MakeMallet("Mallet Right", malletMaterials[1], knobMaterials[1]);
 
-            var score = MakeText(null, "Score", "0 : 0", 2.6f, new Vector3(0f, 4.9f, -4f), Color.white, FontStyle.Bold);
+            var scoreboard = MakeQuad("Scoreboard", null, new Vector3(0f, 4.55f, -3.9f), new Vector2(11.2f, 1.72f), panelMaterial);
+            foreach (float edge in new[] { 0.5f, -0.5f })
+            {
+                NeonStyle.GlowQuad("Score Line Green", scoreboard.transform, new Vector3(-0.25f, edge, -0.01f), new Vector2(0.5f, 0.05f / 1.72f), glowMaterials[0]);
+                NeonStyle.GlowQuad("Score Line Blue", scoreboard.transform, new Vector3(0.25f, edge, -0.01f), new Vector2(0.5f, 0.05f / 1.72f), glowMaterials[1]);
+            }
+            var score = MakeText(null, "Score", "0 : 0", 2.2f, new Vector3(0f, 4.86f, -4.05f), ZutColors.White, FontStyle.Bold);
             score.GetComponent<MeshRenderer>().sharedMaterial = NeonStyle.NeonText(ArtFolder, font, ZutColors.White, 1.15f);
-            var timer = MakeText(null, "Timer", "3:00", 1f, new Vector3(0f, 3.95f, -4f), ZutColors.Muted);
-            var names = MakeText(null, "Names", "", 1.1f, new Vector3(0f, 4.9f, -4f), ZutColors.Muted);
+            var timer = MakeText(null, "Timer", "3:00", 0.92f, new Vector3(0f, 4.0f, -4.05f), ZutColors.Muted);
+            var leftName = MakeText(null, "Name Left", "Gracz 1", 1.05f, new Vector3(-2.15f, 4.72f, -4.05f), ZutColors.Light(ZutColors.Player(0)), FontStyle.Bold);
+            leftName.anchor = TextAnchor.MiddleRight;
+            var rightName = MakeText(null, "Name Right", "Gracz 2", 1.05f, new Vector3(2.15f, 4.72f, -4.05f), ZutColors.Light(ZutColors.Player(1)), FontStyle.Bold);
+            rightName.anchor = TextAnchor.MiddleLeft;
             var hint = MakeText(null, "LostHandHint", "", 1f, new Vector3(0f, -5.68f, -4f), ZutColors.Muted);
             NeonStyle.Logo(null, new Vector3(0f, CentreY, 0.45f), 1.45f);
 
@@ -135,7 +144,8 @@ namespace IPZ.AirHockey
             malletList.GetArrayElementAtIndex(1).objectReferenceValue = malletB;
             so.FindProperty("scoreText").objectReferenceValue = score;
             so.FindProperty("timerText").objectReferenceValue = timer;
-            so.FindProperty("namesText").objectReferenceValue = names;
+            so.FindProperty("namesText").objectReferenceValue = leftName;
+            so.FindProperty("rightNameText").objectReferenceValue = rightName;
             so.FindProperty("messageText").objectReferenceValue = message;
             so.FindProperty("detailText").objectReferenceValue = detail;
             so.FindProperty("hintText").objectReferenceValue = hint;
