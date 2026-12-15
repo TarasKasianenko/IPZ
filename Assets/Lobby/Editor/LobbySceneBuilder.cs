@@ -210,7 +210,7 @@ namespace IPZ.Lobby
 
             var logo = NeonStyle.Logo(root.transform, new Vector3(0f, 0.6f, 15.5f), 11f);
             var logoMat = new Material(logo.GetComponent<Renderer>().sharedMaterial) { name = "ZutLogoWatermark" };
-            logoMat.SetColor("_BaseColor", new Color(1f, 1f, 1f, 0.07f));
+            logoMat.SetColor("_BaseColor", new Color(1f, 1f, 1f, 0.16f));
             AssetDatabase.DeleteAsset($"{MaterialFolder}/ZutLogoWatermark.mat");
             AssetDatabase.CreateAsset(logoMat, $"{MaterialFolder}/ZutLogoWatermark.mat");
             logo.GetComponent<Renderer>().sharedMaterial = logoMat;
