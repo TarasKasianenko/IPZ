@@ -57,6 +57,9 @@ namespace IPZ.Tracking
                 if (!quittingSubscribed)
                 {
                     Application.quitting += Stop;
+#if UNITY_EDITOR
+                    UnityEditor.EditorApplication.playModeStateChanged += OnPlayModeChanged;
+#endif
                     quittingSubscribed = true;
                 }
             }
@@ -65,6 +68,22 @@ namespace IPZ.Tracking
                 UnityEngine.Debug.LogWarning($"TrackerLauncher: {e.Message}");
             }
         }
+
+        // Перезапускає трекер (наприклад, якщо він завис і перестав слати кадри).
+        public static void Restart()
+        {
+            SendQuit();
+            Stop();
+            EnsureRunning();
+        }
+
+#if UNITY_EDITOR
+        static void OnPlayModeChanged(UnityEditor.PlayModeStateChange state)
+        {
+            if (state == UnityEditor.PlayModeStateChange.ExitingPlayMode)
+                Stop();
+        }
+#endif
 
         // Спроба зайняти порт керування: вдалося — трекера немає; помилка — порт уже тримає працюючий трекер.
         static bool IsTrackerRunning()
@@ -132,6 +151,9 @@ namespace IPZ.Tracking
         static void Stop()
         {
             Application.quitting -= Stop;
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.playModeStateChanged -= OnPlayModeChanged;
+#endif
             quittingSubscribed = false;
             if (process == null)
                 return;

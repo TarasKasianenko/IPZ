@@ -73,10 +73,10 @@ namespace IPZ
             if (HasActivity())
                 lastActivity = Time.unscaledTime;
 
-            if (receiver != null && !receiver.IsReceiving && !TrackerLauncher.IsLaunching && Time.unscaledTime - lastTrackerCheck >= 5f)
+            if (receiver != null && !receiver.IsReceiving && !TrackerLauncher.IsLaunching && Time.unscaledTime - lastTrackerCheck >= 8f)
             {
                 lastTrackerCheck = Time.unscaledTime;
-                TrackerLauncher.EnsureRunning();
+                TrackerLauncher.Restart();
             }
 
             if (SceneManager.GetActiveScene().name != LobbyScene && Time.unscaledTime - lastActivity >= GameIdleSeconds)

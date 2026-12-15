@@ -606,7 +606,6 @@ def main():
         return frame.copy(), depth
 
     cameras = Cameras(p1, p2)
-    cameras.scan()
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     target = (args.host, args.port)
@@ -617,6 +616,7 @@ def main():
     control.bind((args.host, args.port + 4))
     stop_event = threading.Event()
     threading.Thread(target=listen_for_commands, args=(control, cameras, stop_event), daemon=True).start()
+    threading.Thread(target=cameras.scan, daemon=True).start()
 
     frame_index = 0
     start = time.monotonic()
