@@ -14,6 +14,8 @@ namespace IPZ.AirHockey
 
         // UDP-порт, на який трекер надсилає JPEG-кадри попереднього перегляду.
         [SerializeField] int port = 5053;
+        // Якщо на цьому порту кадрів немає (наприклад, одна спільна камера), беремо текстуру з fallback.
+        [SerializeField] CameraThumbnail fallback;
         // Площина (quad), на якій показується зображення з камери.
         [SerializeField] Renderer screen;
 
@@ -25,6 +27,9 @@ namespace IPZ.AirHockey
         volatile bool running;
         Texture2D texture;
         MaterialPropertyBlock block;
+        bool hasFrame;
+
+        public Texture CurrentTexture => hasFrame ? texture : null;
 
         void Awake()
         {
@@ -62,8 +67,16 @@ namespace IPZ.AirHockey
                 latest = null;
             }
             if (frame == null || !texture.LoadImage(frame))
+            {
+                if (!hasFrame && fallback != null && fallback.CurrentTexture != null)
+                {
+                    block.SetTexture(BaseMap, fallback.CurrentTexture);
+                    screen.SetPropertyBlock(block);
+                }
                 return;
+            }
 
+            hasFrame = true;
             block.SetTexture(BaseMap, texture);
             screen.SetPropertyBlock(block);
         }

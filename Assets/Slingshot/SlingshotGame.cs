@@ -228,9 +228,13 @@ namespace IPZ.Slingshot
             if (decor != null)
                 decor.SetActive(false);
 
-            // В одиночному режимі права рогатка не потрібна: стріляє лише гравець 1.
+            // В одиночному режимі права рогатка та друга мініатюра камери не потрібні: стріляє лише гравець 1.
             if (singlePlayer)
+            {
                 pouchRests[1].parent.gameObject.SetActive(false);
+                GameObject.Find("Camera View 2")?.SetActive(false);
+                GameObject.Find("Camera Glow 2")?.SetActive(false);
+            }
 
             LoadMeshes();
             world = new GameObject("World").transform;

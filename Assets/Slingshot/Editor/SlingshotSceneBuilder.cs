@@ -126,10 +126,14 @@ namespace IPZ.Slingshot
             message.transform.SetParent(panel.transform, true);
             detail.transform.SetParent(panel.transform, true);
 
-            // Мініатюра з камери трекера в правому верхньому куті.
-            var thumbnailPosition = new Vector3(10.9f, 11.95f, HudZ);
-            NeonStyle.GlowFrame("Camera Glow", hud, thumbnailPosition + new Vector3(0f, 0f, -0.02f), new Vector2(2.08f, 1.56f), 0.06f, glows[1]);
-            var thumbnail = NeonStyle.GlowQuad("Camera View", hud, thumbnailPosition, new Vector2(2f, 1.5f), screenMaterial);
+            // Мініатюри камер гравців: по одній на половині кожного гравця (порти 5054 і 5055; якщо камера одна, друга дублює першу).
+            var camPos1 = new Vector3(-11.1f, -0.1f, HudZ);
+            NeonStyle.GlowFrame("Camera Glow 1", hud, camPos1 + new Vector3(0f, 0f, -0.02f), new Vector2(2.08f, 1.56f), 0.06f, glows[0]);
+            var thumb1 = NeonStyle.GlowQuad("Camera View 1", hud, camPos1, new Vector2(2f, 1.5f), screenMaterial);
+
+            var camPos2 = new Vector3(11.1f, -0.1f, HudZ);
+            NeonStyle.GlowFrame("Camera Glow 2", hud, camPos2 + new Vector3(0f, 0f, -0.02f), new Vector2(2.08f, 1.56f), 0.06f, glows[1]);
+            var thumb2 = NeonStyle.GlowQuad("Camera View 2", hud, camPos2, new Vector2(2f, 1.5f), screenMaterial);
 
             // ---------- Логіка гри ----------
             var root = new GameObject("Slingshot");
@@ -137,11 +141,19 @@ namespace IPZ.Slingshot
             root.AddComponent<AudioSource>();
             root.AddComponent<GameAudio>();
             var game = root.AddComponent<SlingshotGame>();
-            var cameraView = root.AddComponent<CameraThumbnail>();
 
-            var viewSo = new SerializedObject(cameraView);
-            viewSo.FindProperty("screen").objectReferenceValue = thumbnail.GetComponent<Renderer>();
-            viewSo.ApplyModifiedPropertiesWithoutUndo();
+            var camView1 = root.AddComponent<CameraThumbnail>();
+            var viewSo1 = new SerializedObject(camView1);
+            viewSo1.FindProperty("port").intValue = 5054;
+            viewSo1.FindProperty("screen").objectReferenceValue = thumb1.GetComponent<Renderer>();
+            viewSo1.ApplyModifiedPropertiesWithoutUndo();
+
+            var camView2 = root.AddComponent<CameraThumbnail>();
+            var viewSo2 = new SerializedObject(camView2);
+            viewSo2.FindProperty("port").intValue = 5055;
+            viewSo2.FindProperty("fallback").objectReferenceValue = camView1;
+            viewSo2.FindProperty("screen").objectReferenceValue = thumb2.GetComponent<Renderer>();
+            viewSo2.ApplyModifiedPropertiesWithoutUndo();
 
             // Прив'язуємо всі посилання до серіалізованих полів SlingshotGame.
             var so = new SerializedObject(game);
