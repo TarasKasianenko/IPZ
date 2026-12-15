@@ -582,7 +582,6 @@ namespace IPZ.Slingshot
             var body = go.AddComponent<SlingshotBody>();
             body.Init(this, BodyKind.Block, owner, health, 1f, 1f);
             bodies.Add(body);
-            rb.Sleep();
         }
 
         void SpawnTarget(int owner, Vector3 centre)
@@ -603,7 +602,6 @@ namespace IPZ.Slingshot
             var body = go.AddComponent<SlingshotBody>();
             body.Init(this, BodyKind.Target, owner, 1.6f, 1f, 1f);
             bodies.Add(body);
-            rb.Sleep();
         }
 
         /// Створює снаряд у кишені рогатки поточного гравця. Поки гравець цілиться,
@@ -691,6 +689,8 @@ namespace IPZ.Slingshot
         {
             var rb = go.AddComponent<Rigidbody>();
             rb.mass = mass;
+            rb.solverIterations = 12;
+            rb.solverVelocityIterations = 4;
             rb.interpolation = RigidbodyInterpolation.Interpolate;
             rb.collisionDetectionMode = fast ? CollisionDetectionMode.ContinuousDynamic : CollisionDetectionMode.Discrete;
             return rb;
@@ -1108,6 +1108,7 @@ namespace IPZ.Slingshot
         /// Звук удару (не частіше ніж раз на 60 мс, щоб не було «тріску» при обвалі вежі).
         public void OnHit(SlingshotBody body, float damage)
         {
+            WakeFort(body.Owner);
             if (Time.unscaledTime - lastHitSoundAt < 0.06f)
                 return;
             lastHitSoundAt = Time.unscaledTime;
@@ -1121,6 +1122,7 @@ namespace IPZ.Slingshot
                 return;
             body.MarkDestroyed();
             bodies.Remove(body);
+            WakeFort(body.Owner);
 
             var look = body.GetComponentInChildren<Renderer>()?.sharedMaterial;
             SpawnDebris(body.transform.position, look, body.Kind == BodyKind.Target ? 8 : 5);
@@ -1137,6 +1139,13 @@ namespace IPZ.Slingshot
                 gameAudio.PlayWall(12f);
             }
             Destroy(body.gameObject);
+        }
+
+        void WakeFort(int owner)
+        {
+            foreach (var b in bodies)
+                if (b != null && b.Owner == owner && b.Body != null)
+                    b.Body.WakeUp();
         }
 
         /// Тіла, що вилетіли за межі поля, прибираються. Ціль, що впала за край, теж зараховується.
