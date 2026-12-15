@@ -223,20 +223,20 @@ namespace IPZ.Lobby
             CreateQuad("Nebula Near", nebulaNear, new Vector3(0f, 0f, 16f), new Vector2(76f, 46f));
         }
 
-        // Кілька планет зі смугастими текстурами; тінь кожної розрахована так, щоб з позиції камери вона покривала планету.
+        // Кілька планет із різними реалістичними текстурами; тінь кожної покриває нічний бік із позиції камери.
         void SpawnPlanets()
         {
             planets = new[]
             {
-                CreatePlanet("Planet Violet", new Vector3(-15f, 6.5f, 14f), 7f, new Color(0.55f, 0.35f, 0.9f), new Color(0.2f, 0.1f, 0.4f), false),
-                CreatePlanet("Planet Teal", new Vector3(14f, -7f, 12f), 5f, new Color(0.3f, 0.85f, 0.75f), new Color(0.05f, 0.3f, 0.45f), true),
+                CreatePlanet("Planet Terra", new Vector3(-15f, 6.5f, 14f), 7f, new Color(0.24f, 0.58f, 0.52f), new Color(0.06f, 0.16f, 0.34f), false, true),
+                CreatePlanet("Planet Giant", new Vector3(14f, -7f, 12f), 5f, new Color(0.45f, 0.72f, 0.88f), new Color(0.11f, 0.22f, 0.42f), true, false),
             };
         }
 
-        Planet CreatePlanet(string name, Vector3 position, float size, Color light, Color dark, bool ringed)
+        Planet CreatePlanet(string name, Vector3 position, float size, Color light, Color dark, bool ringed, bool terrestrial)
         {
             var material = new Material(planetMaterial);
-            material.SetTexture(BaseMap, PlanetTexture(light, dark));
+            material.SetTexture(BaseMap, terrestrial ? TerrestrialPlanetTexture(light, dark) : PlanetTexture(light, dark));
             var sphere = CreatePart(attractRoot.transform, PrimitiveType.Sphere, material, position, Vector3.one * size,
                 new Vector3(20f, 0f, -15f));
             sphere.name = name;
@@ -594,17 +594,48 @@ namespace IPZ.Lobby
             return part.transform;
         }
 
-        // Процедурна туманність із багатооктавного fBM-шуму для реалістичних газових хмар.
+        // Процедурна туманність із періодичного багатооктавного шуму (без швів при повторенні).
         static Texture2D NebulaTexture(Color first, Color second, int seed)
         {
             return Generate(512, 512, TextureWrapMode.Repeat, (u, v) =>
             {
-                float n1 = FbmSeamless(u * 3f, v * 3f, seed, 5);
-                float n2 = FbmSeamless(u * 4f + n1 * 0.4f, v * 4f - n1 * 0.3f, seed + 37, 5);
-                float a = Mathf.Pow(Mathf.Clamp01(n1 * 1.45f - 0.32f), 1.9f);
-                float b = Mathf.Pow(Mathf.Clamp01(n2 * 1.5f - 0.36f), 2.1f);
+                float n1 = FbmSeamless(u, v, 3, seed, 5);
+                float n2 = FbmSeamless(u + n1 * 0.12f, v - n1 * 0.1f, 4, seed + 37, 5);
+                float a = Mathf.Pow(Mathf.Clamp01(n1 * 1.45f - 0.34f), 1.9f);
+                float b = Mathf.Pow(Mathf.Clamp01(n2 * 1.5f - 0.38f), 2.1f);
                 var c = first * a + second * b;
-                c.a = Mathf.Clamp01(Mathf.Max(c.r, Mathf.Max(c.g, c.b)) * 1.15f);
+                c.a = Mathf.Clamp01(Mathf.Max(c.r, Mathf.Max(c.g, c.b)) * 1.1f);
+                return c;
+            });
+        }
+
+        // Океанічно-континентальна планета з хмарами та полярними шапками.
+        static Texture2D TerrestrialPlanetTexture(Color landColor, Color oceanColor)
+        {
+            int seed = 409;
+            var shallow = Color.Lerp(oceanColor, landColor, 0.35f);
+            var highland = Color.Lerp(landColor, new Color(0.55f, 0.62f, 0.56f), 0.45f);
+            var cloudColor = new Color(0.84f, 0.9f, 0.97f);
+            return Generate(512, 256, TextureWrapMode.Repeat, (u, v) =>
+            {
+                float lon = u * 2f * Mathf.PI;
+                float lat = (v - 0.5f) * Mathf.PI;
+                Vector3 p = new Vector3(Mathf.Cos(lat) * Mathf.Cos(lon), Mathf.Sin(lat), Mathf.Cos(lat) * Mathf.Sin(lon));
+
+                float elev = Fbm3D(p * 2.6f, seed, 5);
+                float detail = Fbm3D(p * 9f, seed + 17, 3);
+                float clouds = Mathf.Pow(Mathf.Clamp01(Fbm3D(p * 3.8f + new Vector3(0.4f, 0.1f, -0.3f), seed + 91, 4) * 1.45f - 0.42f), 1.6f);
+
+                Color c;
+                if (elev < 0.48f)
+                    c = Color.Lerp(oceanColor, shallow, Mathf.Clamp01((elev - 0.34f) / 0.14f));
+                else
+                    c = Color.Lerp(landColor, highland, Mathf.Clamp01((elev - 0.48f) / 0.25f + (detail - 0.5f) * 0.3f));
+
+                float ice = Mathf.Clamp01((Mathf.Abs(v - 0.5f) * 2f - 0.78f + (detail - 0.5f) * 0.12f) * 6f);
+                c = Color.Lerp(c, cloudColor, ice * 0.85f);
+                c = Color.Lerp(c, cloudColor, clouds * 0.65f);
+                c.a = 1f;
                 return c;
             });
         }
@@ -714,17 +745,32 @@ namespace IPZ.Lobby
             return Gray(envelope * bands * gap);
         });
 
-        static float FbmSeamless(float x, float y, int seed, int octaves)
+        static float FbmSeamless(float u, float v, int basePeriod, int seed, int octaves)
         {
-            float sum = 0f, amp = 0.5f, freq = 1f, norm = 0f;
+            float sum = 0f, amp = 0.5f, norm = 0f;
+            int period = basePeriod;
             for (int i = 0; i < octaves; i++)
             {
-                sum += amp * ValueNoise2D(x * freq, y * freq, seed + i * 17);
+                sum += amp * PeriodicNoise2D(u, v, period, seed + i * 17);
                 norm += amp;
                 amp *= 0.5f;
-                freq *= 2f;
+                period *= 2;
             }
             return sum / norm;
+        }
+
+        static float PeriodicNoise2D(float u, float v, int period, int seed)
+        {
+            float x = (u - Mathf.Floor(u)) * period;
+            float y = (v - Mathf.Floor(v)) * period;
+            int ix = Mathf.FloorToInt(x) % period, iy = Mathf.FloorToInt(y) % period;
+            int ix1 = (ix + 1) % period, iy1 = (iy + 1) % period;
+            float fx = x - Mathf.Floor(x), fy = y - Mathf.Floor(y);
+            fx = fx * fx * (3f - 2f * fx);
+            fy = fy * fy * (3f - 2f * fy);
+            float a = Hash(ix, iy, seed), b = Hash(ix1, iy, seed);
+            float c = Hash(ix, iy1, seed), d = Hash(ix1, iy1, seed);
+            return Mathf.Lerp(Mathf.Lerp(a, b, fx), Mathf.Lerp(c, d, fx), fy);
         }
 
         static float Fbm3D(Vector3 p, int seed, int octaves)
