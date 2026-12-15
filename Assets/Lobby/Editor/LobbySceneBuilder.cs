@@ -208,7 +208,12 @@ namespace IPZ.Lobby
             var root = new GameObject("Attract");
             root.transform.SetParent(parent, false);
 
-            NeonStyle.Logo(root.transform, new Vector3(0f, 3.25f, -1f), 1.8f);
+            var logo = NeonStyle.Logo(root.transform, new Vector3(0f, 0.6f, 15.5f), 11f);
+            var logoMat = new Material(logo.GetComponent<Renderer>().sharedMaterial) { name = "ZutLogoWatermark" };
+            logoMat.SetColor("_BaseColor", new Color(1f, 1f, 1f, 0.07f));
+            AssetDatabase.DeleteAsset($"{MaterialFolder}/ZutLogoWatermark.mat");
+            AssetDatabase.CreateAsset(logoMat, $"{MaterialFolder}/ZutLogoWatermark.mat");
+            logo.GetComponent<Renderer>().sharedMaterial = logoMat;
             var title = MakeText(root.transform, "Title", "Gesture Games", 4f, new Vector3(0f, 1.2f, -1f), ZutColors.White, FontStyle.Bold);
             title.GetComponent<MeshRenderer>().sharedMaterial = NeonStyle.NeonText(MaterialFolder, font, ZutColors.White, 1.15f);
             NeonStyle.GlowQuad("Underline Green", root.transform, new Vector3(-3f, 0.2f, -1f), new Vector2(6f, 0.08f), greenGlow);
