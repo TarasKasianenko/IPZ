@@ -16,6 +16,7 @@ namespace IPZ
         HandTrackingReceiver receiver;
         Vector3 lastMouse;
         float lastActivity;
+        float lastTrackerCheck;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Init()
@@ -71,6 +72,12 @@ namespace IPZ
 
             if (HasActivity())
                 lastActivity = Time.unscaledTime;
+
+            if (receiver != null && !receiver.IsReceiving && !TrackerLauncher.IsLaunching && Time.unscaledTime - lastTrackerCheck >= 5f)
+            {
+                lastTrackerCheck = Time.unscaledTime;
+                TrackerLauncher.EnsureRunning();
+            }
 
             if (SceneManager.GetActiveScene().name != LobbyScene && Time.unscaledTime - lastActivity >= GameIdleSeconds)
             {

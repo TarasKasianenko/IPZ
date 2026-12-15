@@ -151,10 +151,20 @@ namespace IPZ.Tracking
         // Відкриваємо сокет і запускаємо фоновий потік прийому.
         void OnEnable()
         {
-            client = new UdpClient(new IPEndPoint(IPAddress.Loopback, port));
-            running = true;
-            thread = new Thread(Listen) { IsBackground = true, Name = "HandTrackingReceiver" };
-            thread.Start();
+            try
+            {
+                client = new UdpClient();
+                client.ExclusiveAddressUse = false;
+                client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                client.Client.Bind(new IPEndPoint(IPAddress.Loopback, port));
+                running = true;
+                thread = new Thread(Listen) { IsBackground = true, Name = "HandTrackingReceiver" };
+                thread.Start();
+            }
+            catch (SocketException e)
+            {
+                UnityEngine.Debug.LogWarning($"HandTrackingReceiver: {e.Message}");
+            }
         }
 
         // Зупиняємо потік і закриваємо сокети, щоб порт звільнився для наступної сцени.

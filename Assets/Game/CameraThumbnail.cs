@@ -40,10 +40,20 @@ namespace IPZ.AirHockey
         // Відкриваємо UDP-сокет і запускаємо фоновий потік, що чекає кадрів, щоб не блокувати гру.
         void OnEnable()
         {
-            client = new UdpClient(new IPEndPoint(IPAddress.Loopback, port));
-            running = true;
-            thread = new Thread(Listen) { IsBackground = true, Name = "CameraThumbnail" };
-            thread.Start();
+            try
+            {
+                client = new UdpClient();
+                client.ExclusiveAddressUse = false;
+                client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                client.Client.Bind(new IPEndPoint(IPAddress.Loopback, port));
+                running = true;
+                thread = new Thread(Listen) { IsBackground = true, Name = "CameraThumbnail" };
+                thread.Start();
+            }
+            catch (SocketException e)
+            {
+                Debug.LogWarning($"CameraThumbnail: {e.Message}");
+            }
         }
 
         void OnDisable()

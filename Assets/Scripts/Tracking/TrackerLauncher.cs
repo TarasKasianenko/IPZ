@@ -15,6 +15,7 @@ namespace IPZ.Tracking
         const int ControlPort = 5056;
 
         static Process process;
+        static bool quittingSubscribed;
 
         // Чи трекер запущено нами й він ще працює (сцени показують «Uruchamianie trackera…»).
         public static bool IsLaunching
@@ -34,9 +35,12 @@ namespace IPZ.Tracking
 
         // Викликається Unity автоматично ще до завантаження першої сцени.
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
-        static void Launch()
+        static void Launch() => EnsureRunning();
+
+        // Перевіряє, чи працює трекер, і за потреби запускає його знову.
+        public static void EnsureRunning()
         {
-            if (IsTrackerRunning())
+            if (IsLaunching || IsTrackerRunning())
                 return;
 
             var folder = FindTrackerFolder();
@@ -48,8 +52,13 @@ namespace IPZ.Tracking
 
             try
             {
+                process?.Dispose();
                 process = Process.Start(CreateStartInfo(folder));
-                Application.quitting += Stop;
+                if (!quittingSubscribed)
+                {
+                    Application.quitting += Stop;
+                    quittingSubscribed = true;
+                }
             }
             catch (Exception e)
             {
@@ -119,20 +128,36 @@ namespace IPZ.Tracking
             };
         }
 
-        // При виході з гри вбиваємо процес трекера, якщо його запустили ми.
+        // При виході з гри просимо трекер завершитися коректно, а потім прибираємо дерево процесів.
         static void Stop()
         {
             Application.quitting -= Stop;
+            quittingSubscribed = false;
             if (process == null)
                 return;
             try
             {
                 if (!process.HasExited)
-                    process.Kill();
+                {
+                    SendQuit();
+                    if (!process.WaitForExit(200))
+                        process.Kill();
+                }
             }
             catch (InvalidOperationException) { }
             process.Dispose();
             process = null;
+        }
+
+        static void SendQuit()
+        {
+            try
+            {
+                using var udp = new UdpClient();
+                var bytes = System.Text.Encoding.UTF8.GetBytes("{\"quit\":true}");
+                udp.Send(bytes, bytes.Length, new IPEndPoint(IPAddress.Loopback, ControlPort));
+            }
+            catch (SocketException) { }
         }
     }
 }

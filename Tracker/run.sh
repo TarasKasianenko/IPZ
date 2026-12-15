@@ -14,12 +14,15 @@ if [ ! -x .venv/bin/python ]; then
         python3 -m venv .venv
         .venv/bin/pip install -r requirements.txt
     fi
+    touch .venv/.requirements.stamp
     trap - ERR
-# Середовище вже є: тихо доставляємо залежності, якщо requirements.txt змінився (помилки не зупиняють запуск).
-elif command -v uv >/dev/null; then
-    uv pip install -q --python .venv/bin/python -r requirements.txt || true
-else
-    .venv/bin/pip install -q -r requirements.txt || true
+# Оновлюємо залежності лише коли змінився requirements.txt, щоб не затримувати старт без мережі.
+elif [ requirements.txt -nt .venv/.requirements.stamp ]; then
+    if command -v uv >/dev/null; then
+        uv pip install -q --python .venv/bin/python -r requirements.txt && touch .venv/.requirements.stamp || true
+    else
+        .venv/bin/pip install -q -r requirements.txt && touch .venv/.requirements.stamp || true
+    fi
 fi
 
 exec .venv/bin/python tracker.py --show "$@"

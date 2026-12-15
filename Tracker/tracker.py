@@ -257,7 +257,8 @@ def open_camera(index):
                 continue
             print(f"Camera {index} gives no frames, using camera {other}", flush=True)
             return Grabber(cap), other
-        raise SystemExit(f"Cannot open camera {index}. Is it in use, or blocked in the system privacy settings?")
+        print(f"Cannot open camera {index}. Waiting for camera...", flush=True)
+        return None, -1
     return Grabber(cap), index
 
 
@@ -306,11 +307,11 @@ class Cameras:
         self.p2 = -1
         self.p1_cap, self.p1 = open_camera(p1)
         self.p2_cap = None
-        self.available = [self.p1]
-        self.error = ""
+        self.available = [self.p1] if self.p1_cap is not None else []
+        self.error = "" if self.p1_cap is not None else "Brak kamery"
         self.pending = None
         self.scanning = False
-        if p2 >= 0 and p2 != self.p1:
+        if self.p1_cap is not None and p2 >= 0 and p2 != self.p1:
             self.switch_p2(p2)
 
     def request(self, p1, p2):
@@ -339,7 +340,8 @@ class Cameras:
         if cap is None:
             self.error = f"Nie można otworzyć kamery {index}"
             return
-        self.p1_cap.release()
+        if self.p1_cap is not None:
+            self.p1_cap.release()
         self.p1_cap, self.p1 = Grabber(cap), index
 
     def switch_p2(self, index):
@@ -390,13 +392,15 @@ class Cameras:
                     "scanning": self.scanning, "error": self.error}
 
     def release(self):
-        self.p1_cap.release()
+        if self.p1_cap is not None:
+            self.p1_cap.release()
+            self.p1_cap = None
         self.close_p2()
 
 
-# Потік команд від Unity: {"scan": true} — пошук камер, {"p1": n, "p2": m} — вибір камер.
-def listen_for_commands(sock, cameras):
-    while True:
+# Потік команд від Unity: {"scan": true} — пошук камер, {"p1": n, "p2": m} — вибір камер, {"quit": true} — вихід.
+def listen_for_commands(sock, cameras, stop_event):
+    while not stop_event.is_set():
         try:
             data, _ = sock.recvfrom(4096)
             command = json.loads(data.decode())
@@ -404,6 +408,9 @@ def listen_for_commands(sock, cameras):
             return
         except ValueError:
             continue
+        if command.get("quit"):
+            stop_event.set()
+            return
         if command.get("scan"):
             cameras.scan()
         if "p1" in command or "p2" in command:
@@ -606,23 +613,56 @@ def main():
     game_preview = (args.host, args.port + 1)
     player_previews = [(args.host, args.port + 2), (args.host, args.port + 3)]
     control = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    control.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     control.bind((args.host, args.port + 4))
-    threading.Thread(target=listen_for_commands, args=(control, cameras), daemon=True).start()
+    stop_event = threading.Event()
+    threading.Thread(target=listen_for_commands, args=(control, cameras, stop_event), daemon=True).start()
 
     frame_index = 0
     start = time.monotonic()
+    last_ts = 0
+    last_reopen = 0.0
+    missed_frames = 0
+    empty_slots = [None] * (PLAYERS * HANDS_PER_PLAYER)
+    empty_depths = [0.0] * (PLAYERS * HANDS_PER_PLAYER)
     print(f"Sending to udp://{args.host}:{args.port}, commands on {args.port + 4}, Ctrl+C to stop", flush=True)
 
     # Перший детектор шукає до 4 рук (на спільній камері), другий — до 2 рук на камері гравця 2.
     with make_landmarker(PLAYERS * HANDS_PER_PLAYER) as first_landmarker, \
             make_landmarker(HANDS_PER_PLAYER) as second_landmarker:
         try:
-            while True:
+            while not stop_event.is_set():
                 cameras.apply_pending()
+                if cameras.p1_cap is None:
+                    now = time.monotonic()
+                    if now - last_reopen >= 3.0:
+                        last_reopen = now
+                        cap, opened = open_camera(p1)
+                        if cap is not None:
+                            cameras.p1_cap, cameras.p1 = cap, opened
+                            cameras.error = ""
+                            cameras.scan()
+                    timestamp_ms = max(last_ts + 1, int((time.monotonic() - start) * 1000))
+                    last_ts = timestamp_ms
+                    try:
+                        sock.sendto(json.dumps(build_packet(empty_slots, empty_depths, timestamp_ms, cameras.state())).encode(), target)
+                    except OSError:
+                        pass
+                    time.sleep(0.25)
+                    continue
+
                 first, first_depth = read(cameras.p1_cap, wait=1.0)
                 if first is None:
+                    missed_frames += 1
+                    if missed_frames >= 5:
+                        missed_frames = 0
+                        cameras.p1_cap.release()
+                        cameras.p1_cap = None
+                        cameras.error = "Utracono połączenie z kamerą"
                     continue
-                timestamp_ms = int((time.monotonic() - start) * 1000)
+                missed_frames = 0
+                timestamp_ms = max(last_ts + 1, int((time.monotonic() - start) * 1000))
+                last_ts = timestamp_ms
                 first_result = first_landmarker.detect_for_video(to_image(first), timestamp_ms)
 
                 second, second_depth = read(cameras.p2_cap) if cameras.p2_cap is not None else (None, None)
@@ -637,7 +677,10 @@ def main():
                               for i, lms in enumerate(slots)]
 
                 packet = build_packet(slots, depths, timestamp_ms, cameras.state())
-                sock.sendto(json.dumps(packet).encode(), target)
+                try:
+                    sock.sendto(json.dumps(packet).encode(), target)
+                except OSError:
+                    pass
 
                 if second is None:
                     draw_hands(first, slots, depths, (0, 1))
