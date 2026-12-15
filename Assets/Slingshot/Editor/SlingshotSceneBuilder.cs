@@ -19,7 +19,7 @@ namespace IPZ.Slingshot
         // Площина інтерфейсу трохи ближче до камери, ніж ігрове поле (z = 0).
         const float HudZ = -2f;
         // Положення рогаток і висота кишені мають збігатися з константами в SlingshotGame.
-        const float SlingX = 6f;
+        const float SlingZ = 6f;
         const float PouchHeight = 2.6f;
 
         [MenuItem("IPZ/Rebuild Slingshot Scene")]
@@ -179,7 +179,7 @@ namespace IPZ.Slingshot
         {
             float side = player == 0 ? -1f : 1f;
             var root = new GameObject($"Slingshot {player + 1}").transform;
-            root.position = new Vector3(side * SlingX, 0f, 0f);
+            root.position = new Vector3(0f, 0f, side * SlingZ);
 
             Part(root, "Stem", fork, new Vector3(0f, 0.9f, 0f), new Vector3(0.32f, 1.8f, 0.32f), 0f);
             // Роги нахилені на 20° назовні; кінчик кожного рога — точка кріплення гумки.

@@ -28,9 +28,10 @@ namespace IPZ.Slingshot
         // фортеці біля країв екрана, у центрі пагорб, через який доводиться стріляти навісом.
         // Відстань між рогаткою (±6) і фортецею (±11) більша за максимальний натяг,
         // тож натягнутий снаряд ніколи не залазить у власну фортецю.
-        const float FortX = 11f;
+        const float SlingZ = 6f;
+        const float FortZ = 11f;
         const float KillY = -6f;
-        const float KillX = 26f;
+        const float KillRange = 26f;
 
         enum State { Waiting, TurnIntro, Aiming, Flying, Paused, Finished }
 
@@ -144,7 +145,7 @@ namespace IPZ.Slingshot
 
         readonly List<SlingshotBody> bodies = new List<SlingshotBody>();
         readonly List<Debris> debris = new List<Debris>();
-        readonly List<Collider2D> groundColliders = new List<Collider2D>();
+        readonly List<Collider> groundColliders = new List<Collider>();
         readonly List<Transform> aimDots = new List<Transform>();
         readonly int[] points = new int[2];
         readonly int[] targetsLeft = new int[2];
@@ -175,9 +176,9 @@ namespace IPZ.Slingshot
         // Відстань до руки в момент щипка: натяг — це наскільки рука відійшла від камери далі за неї.
         float pullAnchorDepth;
         // Недавній натяг рукою (час, натяг), щоб постріл не брав ривок у мить розведення пальців.
-        readonly System.Collections.Generic.List<(float time, Vector2 pull)> pullHistory = new();
-        Vector2 pull;
-        Vector2 pouch;
+        readonly System.Collections.Generic.List<(float time, Vector3 pull)> pullHistory = new();
+        Vector3 pull;
+        Vector3 pouch;
         string turnNote = "";
 
         // Шари: інтерфейс і текстури видів малює основна камера; фортеці та рогатки ховаються від камери одного гравця.
@@ -217,6 +218,12 @@ namespace IPZ.Slingshot
             hands = singlePlayer
                 ? new[] { new PlayerHand(1, 0, 3, 2) }
                 : new[] { new PlayerHand(1, 0), new PlayerHand(3, 2) };
+
+            for (int p = 0; p < 2; p++)
+                pouchRests[p].parent.position = new Vector3(0f, 0f, p == 0 ? -SlingZ : SlingZ);
+            var decor = GameObject.Find("Decor");
+            if (decor != null)
+                decor.SetActive(false);
 
             // В одиночному режимі права рогатка не потрібна: стріляє лише гравець 1.
             if (singlePlayer)
@@ -282,9 +289,9 @@ namespace IPZ.Slingshot
         void CameraGoal(int p, out Vector3 position, out Vector3 look)
         {
             float facing = p == 0 ? 1f : -1f;
-            var fort = new Vector3(facing * FortX, lookHeight, 0f);
+            var fort = new Vector3(0f, lookHeight, facing * FortZ);
             var rest = pouchRests[p].position;
-            var behind = new Vector3(rest.x - facing * behindDistance, rest.y + behindHeight, -behindSide);
+            var behind = new Vector3(behindSide, rest.y + behindHeight, rest.z - facing * behindDistance);
             position = behind;
             look = fort;
             if (state != State.Flying || p != current)
@@ -293,14 +300,14 @@ namespace IPZ.Slingshot
             if (projectile != null)
             {
                 var pos = projectile.transform.position;
-                float x = facing > 0 ? Mathf.Clamp(pos.x - behindDistance, behind.x, FortX - 6f)
-                    : Mathf.Clamp(pos.x + behindDistance, -FortX + 6f, behind.x);
-                position = new Vector3(x, Mathf.Max(behind.y, pos.y + 1.2f), -behindSide);
+                float z = facing > 0 ? Mathf.Clamp(pos.z - behindDistance, behind.z, FortZ - 6f)
+                    : Mathf.Clamp(pos.z + behindDistance, -FortZ + 6f, behind.z);
+                position = new Vector3(pos.x * 0.5f + behindSide, Mathf.Max(behind.y, pos.y + 1.2f), z);
                 look = Vector3.Lerp(pos, fort, 0.35f);
             }
             else
             {
-                position = new Vector3(facing * (FortX - 7f), 3.2f, -behindSide);
+                position = new Vector3(behindSide, 3.2f, facing * (FortZ - 7f));
             }
         }
 
@@ -439,22 +446,22 @@ namespace IPZ.Slingshot
             var ground = new GameObject("Ground");
             ground.transform.SetParent(world, false);
             ground.transform.position = new Vector3(0f, -1.5f, 0f);
-            var box = ground.AddComponent<BoxCollider2D>();
-            box.size = new Vector2(80f, 3f);
+            var box = ground.AddComponent<BoxCollider>();
+            box.size = new Vector3(40f, 3f, 80f);
             groundColliders.Add(box);
-            // Візуально земля глибока (уздовж Z), тому з камери, що трохи вище, видно її верхню поверхню.
             var groundView = Visual(ground.transform, PrimitiveType.Cube, groundMaterial);
-            groundView.localScale = new Vector3(80f, 3f, 12f);
-            groundView.localPosition = new Vector3(0f, 0f, 5f);
+            groundView.localScale = new Vector3(40f, 3f, 80f);
 
             var hillOutline = new[] { new Vector2(-2.3f, 0f), new Vector2(2.3f, 0f), new Vector2(0.9f, 2.2f), new Vector2(-0.9f, 2.2f) };
             var hill = new GameObject("Hill");
             hill.transform.SetParent(world, false);
-            hill.transform.position = new Vector3(0f, -0.01f, 0f);
-            var hillCollider = hill.AddComponent<PolygonCollider2D>();
-            hillCollider.SetPath(0, hillOutline);
+            hill.transform.SetPositionAndRotation(new Vector3(0f, -0.01f, 0f), Quaternion.Euler(0f, 90f, 0f));
+            var hillMesh = PrismMesh.Extrude(hillOutline, 24f, "Hill");
+            var hillCollider = hill.AddComponent<MeshCollider>();
+            hillCollider.sharedMesh = hillMesh;
+            hillCollider.convex = true;
             groundColliders.Add(hillCollider);
-            MeshVisual(hill.transform, PrismMesh.Extrude(hillOutline, 3f, "Hill"), groundMaterial);
+            MeshVisual(hill.transform, hillMesh, groundMaterial);
         }
 
         /// Пул маленьких кульок, якими під час прицілювання показується траєкторія польоту.
@@ -518,7 +525,7 @@ namespace IPZ.Slingshot
             targetsLeft[owner] = 0;
             foreach (var piece in SlingshotLevels.Build(layout))
             {
-                var centre = new Vector2(side * (FortX + piece.Centre.x), piece.Centre.y);
+                var centre = new Vector3(side * piece.Centre.x, piece.Centre.y, side * FortZ);
                 if (piece.IsTarget)
                 {
                     SpawnTarget(owner, centre);
@@ -531,7 +538,7 @@ namespace IPZ.Slingshot
             }
         }
 
-        void SpawnBlock(int owner, BlockMaterial material, Vector2 centre, Vector2 size)
+        void SpawnBlock(int owner, BlockMaterial material, Vector3 centre, Vector2 size)
         {
             // Щільність визначає масу, здоров'я — скільки ударів блок витримає.
             float density, health;
@@ -546,8 +553,8 @@ namespace IPZ.Slingshot
             var go = new GameObject($"{material} Block");
             go.transform.SetParent(fortRoot, false);
             go.transform.position = centre;
-            var collider = go.AddComponent<BoxCollider2D>();
-            collider.size = size;
+            var collider = go.AddComponent<BoxCollider>();
+            collider.size = new Vector3(size.x, size.y, 0.9f);
             var rb = SetUpBody(go, size.x * size.y * density, false);
             var visual = Visual(go.transform, PrimitiveType.Cube, look);
             visual.localScale = new Vector3(size.x, size.y, 0.9f);
@@ -559,12 +566,12 @@ namespace IPZ.Slingshot
             rb.Sleep();
         }
 
-        void SpawnTarget(int owner, Vector2 centre)
+        void SpawnTarget(int owner, Vector3 centre)
         {
             var go = new GameObject("Target");
             go.transform.SetParent(fortRoot, false);
             go.transform.position = centre;
-            var collider = go.AddComponent<CircleCollider2D>();
+            var collider = go.AddComponent<SphereCollider>();
             collider.radius = FortPiece.TargetDiameter * 0.5f;
             var rb = SetUpBody(go, 0.6f, false);
             var visual = Visual(go.transform, PrimitiveType.Sphere, targetMaterials[owner]);
@@ -578,7 +585,7 @@ namespace IPZ.Slingshot
         }
 
         /// Створює снаряд у кишені рогатки поточного гравця. Поки гравець цілиться,
-        /// фізика для снаряда вимкнена (simulated = false), і він просто йде за кишенею.
+        /// фізика для снаряда вимкнена (isKinematic = true), і він просто йде за кишенею.
         void SpawnProjectile()
         {
             var info = ShapeOf(sequence[Mathf.Min(shotsTaken[current], sequence.Length - 1)]);
@@ -591,34 +598,37 @@ namespace IPZ.Slingshot
             {
                 case ShapeKind.Ball:
                 {
-                    go.AddComponent<CircleCollider2D>().radius = 0.42f;
+                    go.AddComponent<SphereCollider>().radius = 0.42f;
                     Visual(go.transform, PrimitiveType.Sphere, material).localScale = Vector3.one * 0.84f;
                     break;
                 }
                 case ShapeKind.Cube:
                 {
-                    go.AddComponent<BoxCollider2D>().size = Vector2.one * 0.8f;
+                    go.AddComponent<BoxCollider>().size = Vector3.one * 0.8f;
                     Visual(go.transform, PrimitiveType.Cube, material).localScale = Vector3.one * 0.8f;
                     break;
                 }
                 case ShapeKind.Triangle:
                 {
-                    var outline = PrismMesh.Regular(3, 0.58f);
-                    go.AddComponent<PolygonCollider2D>().SetPath(0, outline);
-                    MeshVisual(go.transform, PrismMesh.Extrude(outline, 0.6f, "Triangle"), material);
+                    var mesh = PrismMesh.Extrude(PrismMesh.Regular(3, 0.58f), 0.6f, "Triangle");
+                    var col = go.AddComponent<MeshCollider>();
+                    col.sharedMesh = mesh;
+                    col.convex = true;
+                    MeshVisual(go.transform, mesh, material);
                     break;
                 }
                 case ShapeKind.Star:
                 {
-                    var outline = PrismMesh.Star(5, 0.62f, 0.28f);
-                    go.AddComponent<PolygonCollider2D>().SetPath(0, outline);
-                    MeshVisual(go.transform, PrismMesh.Extrude(outline, 0.5f, "Star"), material);
+                    var mesh = PrismMesh.Extrude(PrismMesh.Star(5, 0.62f, 0.28f), 0.5f, "Star");
+                    var col = go.AddComponent<MeshCollider>();
+                    col.sharedMesh = mesh;
+                    col.convex = true;
+                    MeshVisual(go.transform, mesh, material);
                     break;
                 }
                 default:
                 {
-                    go.AddComponent<CircleCollider2D>().radius = 0.55f;
-                    // Циліндр Unity стоїть уздовж осі Y, тому повертаємо його «обличчям» до камери.
+                    go.AddComponent<SphereCollider>().radius = 0.55f;
                     var wheel = Visual(go.transform, PrimitiveType.Cylinder, material);
                     wheel.localRotation = Quaternion.Euler(90f, 0f, 0f);
                     wheel.localScale = new Vector3(1.1f, 0.25f, 1.1f);
@@ -627,25 +637,27 @@ namespace IPZ.Slingshot
             }
 
             // Фізичний матеріал задає пружність і тертя конкретного снаряда.
-            var surface = new PhysicsMaterial2D(info.Name) { bounciness = info.Bounce, friction = info.Friction };
-            foreach (var c in go.GetComponents<Collider2D>())
+            var surface = new PhysicsMaterial(info.Name)
+            {
+                bounciness = info.Bounce,
+                dynamicFriction = info.Friction,
+                staticFriction = info.Friction,
+            };
+            foreach (var c in go.GetComponents<Collider>())
                 c.sharedMaterial = surface;
 
             var rb = SetUpBody(go, info.Mass, true);
-            rb.simulated = false;
+            rb.isKinematic = true;
             projectile = go.AddComponent<SlingshotBody>();
             projectile.Init(this, BodyKind.Projectile, current, 1f, info.Damage, 0f);
         }
 
-        static Rigidbody2D SetUpBody(GameObject go, float mass, bool fast)
+        static Rigidbody SetUpBody(GameObject go, float mass, bool fast)
         {
-            var rb = go.AddComponent<Rigidbody2D>();
+            var rb = go.AddComponent<Rigidbody>();
             rb.mass = mass;
-            // Інтерполяція згладжує рух між кроками фізики, а безперервне виявлення зіткнень
-            // не дає швидкому снаряду «проскочити» крізь тонку дошку.
-            rb.interpolation = RigidbodyInterpolation2D.Interpolate;
-            rb.collisionDetectionMode = fast ? CollisionDetectionMode2D.Continuous : CollisionDetectionMode2D.Discrete;
-            rb.sleepMode = RigidbodySleepMode2D.StartAsleep;
+            rb.interpolation = RigidbodyInterpolation.Interpolate;
+            rb.collisionDetectionMode = fast ? CollisionDetectionMode.ContinuousDynamic : CollisionDetectionMode.Discrete;
             return rb;
         }
 
@@ -727,7 +739,7 @@ namespace IPZ.Slingshot
         void BeginTurn()
         {
             pulling = false;
-            pull = Vector2.zero;
+            pull = Vector3.zero;
             // Кишеня нового гравця стартує зі свого місця, а не з позиції попередньої рогатки.
             pouch = pouchRests[current].position;
             SpawnProjectile();
@@ -760,7 +772,7 @@ namespace IPZ.Slingshot
             if ((!pulling || pull.magnitude < minPull) && hand.IsHolding(HandGesture.Fist, commandSeconds))
             {
                 pulling = false;
-                pull = Vector2.zero;
+                pull = Vector3.zero;
                 Pause();
                 return;
             }
@@ -811,7 +823,7 @@ namespace IPZ.Slingshot
                         Launch();
                         return;
                     }
-                    pull = Vector2.zero;
+                    pull = Vector3.zero;
                 }
             }
 
@@ -826,7 +838,7 @@ namespace IPZ.Slingshot
             }
             // Інакше хід пропускається (зокрема, якщо гумка лише трохи натягнута).
             pulling = false;
-            pull = Vector2.zero;
+            pull = Vector3.zero;
             gameAudio.PlayWhistle();
             Destroy(projectile.gameObject);
             projectile = null;
@@ -835,29 +847,38 @@ namespace IPZ.Slingshot
             EndTurn();
         }
 
-        Vector2 HandPull(PlayerHand hand)
+        static Vector3 AimDirection(int player, float pitchDeg, float yawDeg)
         {
-            var delta = hand.PinchPoint - pullAnchor;
-            return new Vector2(delta.x * CameraAspect, delta.y) * pullScale;
+            float facing = player == 0 ? 1f : -1f;
+            var forward = new Vector3(0f, 0f, facing);
+            var right = new Vector3(facing, 0f, 0f);
+            float pitch = pitchDeg * Mathf.Deg2Rad;
+            float yaw = yawDeg * Mathf.Deg2Rad;
+            return (forward * Mathf.Cos(yaw) + right * Mathf.Sin(yaw)) * Mathf.Cos(pitch) + Vector3.up * Mathf.Sin(pitch);
         }
 
-        /// 3D-натяг, як у справжній рогатці: сила — наскільки рука відійшла до гравця (далі від камери)
-        /// від точки щипка, а кут — зсув руки вниз (стріляє вище) або вгору (стріляє нижче).
-        /// Зсув рахується в метрах із глибини: коли рука відходить від камери, на картинці вона сама
-        /// зміщується до центру кадру, і без цього рогатка «задиралася» б угору від самого натягу.
-        /// Якщо глибина на мить пропала, натяг лишається таким, яким був.
-        Vector2 DepthPull(PlayerHand hand)
+        Vector3 HandPull(PlayerHand hand)
+        {
+            var delta = hand.PinchPoint - pullAnchor;
+            float strength = Mathf.Clamp01(-delta.y * 2.5f) * maxPull;
+            float yaw = Mathf.Clamp(-delta.x * CameraAspect * 50f, -30f, 30f);
+            return -AimDirection(current, depthBaseAngle, yaw) * strength;
+        }
+
+        /// 3D-натяг, як у справжній рогатці: сила — наскільки рука відійшла до гравця (далі від камери),
+        /// висота — зсув руки вниз/угору, а вліво/вправо — горизонтальне прицілювання.
+        Vector3 DepthPull(PlayerHand hand)
         {
             if (!hand.HasDepth)
                 return pull;
             float strength = Mathf.Clamp01((hand.Depth - pullAnchorDepth) / depthPullMetres) * maxPull;
             float drop = HeightMetres(pullAnchor.y, pullAnchorDepth) - HeightMetres(hand.PinchPoint.y, hand.Depth);
             drop = Mathf.Sign(drop) * Mathf.Max(0f, Mathf.Abs(drop) - depthAimDeadZone);
-            float degrees = Mathf.Clamp(depthBaseAngle + drop * depthAimDegreesPerMetre, depthMinAngle, depthMaxAngle);
-            float angle = degrees * Mathf.Deg2Rad;
-            float facing = current == 0 ? 1f : -1f;
-            var launch = new Vector2(Mathf.Cos(angle) * facing, Mathf.Sin(angle));
-            return -launch * strength;
+            float pitch = Mathf.Clamp(depthBaseAngle + drop * depthAimDegreesPerMetre, depthMinAngle, depthMaxAngle);
+            float side = (HeightMetres(hand.PinchPoint.x, hand.Depth) - HeightMetres(pullAnchor.x, pullAnchorDepth)) * CameraAspect;
+            side = Mathf.Sign(side) * Mathf.Max(0f, Mathf.Abs(side) - depthAimDeadZone);
+            float yaw = Mathf.Clamp(-side * depthAimDegreesPerMetre * 0.6f, -30f, 30f);
+            return -AimDirection(current, pitch, yaw) * strength;
         }
 
         // Висота точки кадру над центром кадру в метрах на відстані depth (вертикальний кут огляду D415 ≈ 42°).
@@ -873,7 +894,7 @@ namespace IPZ.Slingshot
         }
 
         // Натяг, яким він був трохи раніше за розведення пальців (а якщо історії немає — поточний).
-        Vector2 PullBeforeRelease()
+        Vector3 PullBeforeRelease()
         {
             float target = Time.time - releaseLookBack;
             for (int i = pullHistory.Count - 1; i >= 0; i--)
@@ -882,42 +903,33 @@ namespace IPZ.Slingshot
             return pullHistory.Count > 0 ? pullHistory[0].pull : pull;
         }
 
-        // Мишею тягнемо безпосередньо кишеню: натяг — це відстань від кишені до курсора.
-        Vector2 MousePull()
+        Vector3 MousePull()
         {
-            // З-за рогатки камера дивиться вздовж поля, тож точку на полі під курсором не визначиш.
-            // Тому перетягування: униз (до себе) — сила, вправо — вище, вліво — нижче.
-            if (behindView)
-            {
-                var drag = ((Vector2)Input.mousePosition - mouseStart) / (Screen.height * 0.35f);
-                float strength = Mathf.Clamp01(-drag.y) * maxPull;
-                float angle = (depthBaseAngle + drag.x * 60f) * Mathf.Deg2Rad;
-                float facing = current == 0 ? 1f : -1f;
-                return -new Vector2(Mathf.Cos(angle) * facing, Mathf.Sin(angle)) * strength;
-            }
-            var ray = view.ScreenPointToRay(Input.mousePosition);
-            float distance = -ray.origin.z / ray.direction.z;
-            var point = (Vector2)ray.GetPoint(distance);
-            return point - (Vector2)pouchRests[current].position;
+            var drag = ((Vector2)Input.mousePosition - mouseStart) / (Screen.height * 0.35f);
+            float strength = Mathf.Clamp01(-drag.y) * maxPull;
+            float yaw = Mathf.Clamp(-drag.x * 35f, -30f, 30f);
+            return -AimDirection(current, depthBaseAngle, yaw) * strength;
         }
 
-        /// Обмежує натяг за довжиною і кутом: постріл завжди летить у бік суперника
-        /// (від 15° униз до 85° угору), щоб випадково не вдарити по власній фортеці.
-        Vector2 ClampPull(Vector2 raw)
+        /// Обмежує натяг за довжиною і кутом: постріл завжди летить у бік суперника.
+        Vector3 ClampPull(Vector3 raw)
         {
             float length = Mathf.Min(raw.magnitude, maxPull);
             if (length < 1e-3f)
-                return Vector2.zero;
+                return Vector3.zero;
             float facing = current == 0 ? 1f : -1f;
+            var forward = new Vector3(0f, 0f, facing);
+            var right = new Vector3(facing, 0f, 0f);
             var launch = -raw.normalized;
-            float angle = Mathf.Atan2(launch.y, launch.x * facing) * Mathf.Rad2Deg;
-            angle = Mathf.Clamp(angle, -15f, 85f) * Mathf.Deg2Rad;
-            var clamped = new Vector2(Mathf.Cos(angle) * facing, Mathf.Sin(angle));
-            return -clamped * length;
+            float fwd = Vector3.Dot(launch, forward);
+            float side = Vector3.Dot(launch, right);
+            float pitch = Mathf.Clamp(Mathf.Atan2(launch.y, Mathf.Max(0.01f, fwd)) * Mathf.Rad2Deg, -15f, 85f);
+            float yaw = Mathf.Clamp(Mathf.Atan2(side, Mathf.Max(0.01f, fwd)) * Mathf.Rad2Deg, -35f, 35f);
+            return -AimDirection(current, pitch, yaw) * length;
         }
 
         // Початкова швидкість: протилежна натягу, пропорційна його довжині, з урахуванням снаряда.
-        Vector2 LaunchVelocity()
+        Vector3 LaunchVelocity()
         {
             var info = ShapeOf(sequence[Mathf.Min(shotsTaken[current], sequence.Length - 1)]);
             return -pull / maxPull * maxLaunchSpeed * info.Speed;
@@ -927,17 +939,16 @@ namespace IPZ.Slingshot
         {
             var rb = projectile.Body;
             // Свій снаряд ніколи не руйнує власну фортецю, навіть якщо відскочить назад.
-            var own = projectile.GetComponent<Collider2D>();
+            var own = projectile.GetComponent<Collider>();
             foreach (var body in bodies)
                 if (body != null && body.Owner == current)
-                    Physics2D.IgnoreCollision(own, body.GetComponent<Collider2D>());
-            rb.simulated = true;
+                    Physics.IgnoreCollision(own, body.GetComponent<Collider>());
+            rb.isKinematic = false;
             rb.WakeUp();
             rb.linearVelocity = LaunchVelocity();
-            // Трохи обертання робить політ живішим (особливо в куба й зірки).
-            rb.angularVelocity = (current == 0 ? -1f : 1f) * 180f;
+            rb.angularVelocity = new Vector3((current == 0 ? 1f : -1f) * 3f, 0f, 0f);
             shotsTaken[current]++;
-            pull = Vector2.zero;
+            pull = Vector3.zero;
             quietTime = 0f;
             gameAudio.PlayMallet(14f);
             SetState(State.Flying);
@@ -976,8 +987,8 @@ namespace IPZ.Slingshot
             return true;
         }
 
-        static bool IsQuiet(Rigidbody2D rb) =>
-            !rb.simulated || rb.IsSleeping() || (rb.linearVelocity.sqrMagnitude < 0.05f && Mathf.Abs(rb.angularVelocity) < 25f);
+        static bool IsQuiet(Rigidbody rb) =>
+            rb.isKinematic || rb.IsSleeping() || (rb.linearVelocity.sqrMagnitude < 0.05f && rb.angularVelocity.sqrMagnitude < 0.25f);
 
         /// Кінець ходу: перевіряємо перемогу, інакше хід переходить до іншого гравця.
         void EndTurn()
@@ -1052,7 +1063,7 @@ namespace IPZ.Slingshot
 
         // ---------- Події від фізичних тіл ----------
 
-        public bool IsGround(Collider2D collider) => groundColliders.Contains(collider);
+        public bool IsGround(Collider collider) => groundColliders.Contains(collider);
 
         /// Звук удару (не частіше ніж раз на 60 мс, щоб не було «тріску» при обвалі вежі).
         public void OnHit(SlingshotBody body, float damage)
@@ -1100,7 +1111,7 @@ namespace IPZ.Slingshot
                     continue;
                 }
                 var p = body.transform.position;
-                if (p.y > KillY && Mathf.Abs(p.x) < KillX)
+                if (p.y > KillY && Mathf.Abs(p.x) < KillRange && Mathf.Abs(p.z) < KillRange)
                     continue;
                 if (body.Kind == BodyKind.Target)
                     Break(body);
@@ -1110,10 +1121,10 @@ namespace IPZ.Slingshot
                     Destroy(body.gameObject);
                 }
             }
-            if (projectile != null && projectile.Body.simulated)
+            if (projectile != null && !projectile.Body.isKinematic)
             {
                 var p = projectile.transform.position;
-                if (p.y < KillY || Mathf.Abs(p.x) > KillX)
+                if (p.y < KillY || Mathf.Abs(p.x) > KillRange || Mathf.Abs(p.z) > KillRange)
                 {
                     Destroy(projectile.gameObject);
                     projectile = null;
@@ -1159,7 +1170,7 @@ namespace IPZ.Slingshot
                     debris.RemoveAt(i);
                     continue;
                 }
-                d.Velocity += (Vector3)Physics2D.gravity * dt;
+                d.Velocity += Physics.gravity * dt;
                 d.Piece.position += d.Velocity * dt;
                 d.Piece.Rotate(d.Spin * dt, Space.Self);
                 d.Piece.localScale = d.Scale * (1f - d.Age / d.Life);
@@ -1174,32 +1185,32 @@ namespace IPZ.Slingshot
             {
                 if (bands[p] == null)
                     continue;
-                var rest = (Vector2)pouchRests[p].position;
+                var rest = pouchRests[p].position;
                 var target = aiming && p == current ? rest + pull : rest;
                 // Кишеня плавно повертається на місце після пострілу.
-                var pos = p == current ? Vector2.Lerp(pouch, target, 1f - Mathf.Exp(-30f * dt)) : rest;
+                var pos = p == current ? Vector3.Lerp(pouch, target, 1f - Mathf.Exp(-30f * dt)) : rest;
                 if (p == current)
                     pouch = pos;
+                float facing = p == 0 ? 1f : -1f;
                 bands[p].positionCount = 3;
                 bands[p].SetPosition(0, prongTips[p * 2].position);
-                bands[p].SetPosition(1, new Vector3(pos.x, pos.y, -0.2f));
+                bands[p].SetPosition(1, pos - new Vector3(0f, 0f, facing * 0.2f));
                 bands[p].SetPosition(2, prongTips[p * 2 + 1].position);
             }
 
-            if (aiming && projectile != null && !projectile.Body.simulated)
-                projectile.transform.position = new Vector3(pouch.x, pouch.y, 0f);
+            if (aiming && projectile != null && projectile.Body.isKinematic)
+                projectile.transform.position = pouch;
 
             bool showDots = state == State.Aiming && pull.magnitude >= minPull;
             if (showDots)
             {
                 var velocity = LaunchVelocity();
-                var origin = (Vector2)pouchRests[current].position + pull;
-                var gravity = Physics2D.gravity;
+                var origin = pouchRests[current].position + pull;
+                var gravity = Physics.gravity;
                 for (int i = 0; i < aimDots.Count; i++)
                 {
                     float t = (i + 1) * 0.07f;
-                    var p = origin + velocity * t + 0.5f * gravity * t * t;
-                    aimDots[i].position = new Vector3(p.x, p.y, -0.1f);
+                    aimDots[i].position = origin + velocity * t + 0.5f * gravity * t * t;
                     aimDots[i].GetComponent<Renderer>().sharedMaterial = dotMaterials[current];
                 }
             }

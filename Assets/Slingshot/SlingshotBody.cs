@@ -13,7 +13,7 @@ namespace IPZ.Slingshot
     /// Компонент на кожному фізичному об'єкті гри. Рахує «пошкодження» від ударів:
     /// чим сильніший імпульс зіткнення, тим більше здоров'я втрачає тіло. Коли здоров'я
     /// закінчується, тіло повідомляє гру, і та його руйнує (з уламками й звуком).
-    [RequireComponent(typeof(Rigidbody2D))]
+    [RequireComponent(typeof(Rigidbody))]
     public class SlingshotBody : MonoBehaviour
     {
         // Удари, слабші за цей імпульс, не шкодять: так фортеця не руйнується сама,
@@ -27,7 +27,7 @@ namespace IPZ.Slingshot
         // Множник пошкоджень, які це тіло завдає іншим (гострий трикутник б'є сильніше).
         public float DamageMultiplier { get; private set; } = 1f;
         public bool IsDestroyed { get; private set; }
-        public Rigidbody2D Body { get; private set; }
+        public Rigidbody Body { get; private set; }
 
         SlingshotGame game;
         float maxHealth;
@@ -47,14 +47,14 @@ namespace IPZ.Slingshot
             Owner = player;
             Health = maxHealth = health;
             DamageMultiplier = damageMultiplier;
-            Body = GetComponent<Rigidbody2D>();
+            Body = GetComponent<Rigidbody>();
             armedAt = Time.time + graceSeconds;
             view = GetComponentInChildren<Renderer>();
             if (view != null && view.sharedMaterial != null && view.sharedMaterial.HasProperty(BaseColorId))
                 baseColor = view.sharedMaterial.GetColor(BaseColorId);
         }
 
-        void OnCollisionEnter2D(Collision2D collision)
+        void OnCollisionEnter(Collision collision)
         {
             if (IsDestroyed || game == null)
                 return;
@@ -69,10 +69,7 @@ namespace IPZ.Slingshot
             if (Kind == BodyKind.Projectile || Time.time < armedAt)
                 return;
 
-            // Сумарний імпульс по всіх точках контакту — це і є «сила удару».
-            float impulse = 0f;
-            for (int i = 0; i < collision.contactCount; i++)
-                impulse += collision.GetContact(i).normalImpulse;
+            float impulse = collision.impulse.magnitude;
 
             // Удар снарядом посилюється його множником (наприклад, трикутник «ріже» сильніше).
             var other = collision.collider.GetComponentInParent<SlingshotBody>();
