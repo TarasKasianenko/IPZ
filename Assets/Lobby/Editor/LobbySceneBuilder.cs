@@ -276,12 +276,23 @@ namespace IPZ.Lobby
             panel.transform.SetParent(parent);
             panel.transform.localPosition = new Vector3(0f, -0.85f, -0.5f);
 
-            var board = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            board.name = "Board";
+            var boardMesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/Resources/Models/Lobby/MenuPanel_15.00x7.60.obj");
+            GameObject board;
+            if (boardMesh != null)
+            {
+                board = new GameObject("Board");
+                board.AddComponent<MeshFilter>().sharedMesh = boardMesh;
+                board.AddComponent<MeshRenderer>().sharedMaterial = panelMaterial;
+            }
+            else
+            {
+                board = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                board.name = "Board";
+                board.transform.localScale = new Vector3(15f, 7.6f, 0.3f);
+                Object.DestroyImmediate(board.GetComponent<Collider>());
+                board.GetComponent<Renderer>().sharedMaterial = panelMaterial;
+            }
             board.transform.SetParent(panel.transform, false);
-            board.transform.localScale = new Vector3(15f, 7.6f, 0.3f);
-            Object.DestroyImmediate(board.GetComponent<Collider>());
-            board.GetComponent<Renderer>().sharedMaterial = panelMaterial;
             NeonStyle.GlowFrame("Glow", panel.transform, new Vector3(0f, 0f, -0.16f), new Vector2(15f, 7.6f), 0.06f, blueGlow);
 
             title = MakeText(panel.transform, "Title", "", 1.4f, new Vector3(0f, 3.1f, -0.2f), Color.white, FontStyle.Bold);
@@ -300,13 +311,24 @@ namespace IPZ.Lobby
             panel.transform.SetParent(parent);
             panel.transform.localPosition = new Vector3(0f, -0.8f, -0.5f);
 
-            var board = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            board.name = "Board";
+            var boardMesh = AssetDatabase.LoadAssetAtPath<Mesh>("Assets/Resources/Models/Lobby/MenuPanel_17.00x7.60.obj");
+            GameObject board;
+            if (boardMesh != null)
+            {
+                board = new GameObject("Board");
+                board.AddComponent<MeshFilter>().sharedMesh = boardMesh;
+                board.AddComponent<MeshRenderer>().sharedMaterial = panelMaterial;
+            }
+            else
+            {
+                board = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                board.name = "Board";
+                board.transform.localScale = new Vector3(17f, 7.6f, 0.3f);
+                Object.DestroyImmediate(board.GetComponent<Collider>());
+                board.GetComponent<Renderer>().sharedMaterial = panelMaterial;
+            }
             board.transform.SetParent(panel.transform, false);
-            board.transform.localScale = new Vector3(17f, 7.6f, 0.3f);
             NeonStyle.GlowFrame("Glow", panel.transform, new Vector3(0f, 0f, -0.16f), new Vector2(17f, 7.6f), 0.06f, blueGlow);
-            Object.DestroyImmediate(board.GetComponent<Collider>());
-            board.GetComponent<Renderer>().sharedMaterial = panelMaterial;
 
             MakeText(panel.transform, "Title", "Kamery", 1.3f, new Vector3(-6.2f, 3.3f, -0.2f), Color.white, FontStyle.Bold);
             var back = MakeButton(panel.transform, "Wstecz", MenuAction.Back, ZutColors.Green, new Vector2(2.8f, 0.85f), 0.9f);
@@ -462,6 +484,11 @@ namespace IPZ.Lobby
         /// однакові розміри використовують той самий асет.
         static Mesh RoundedMesh(Vector2 size, float radius, float depth)
         {
+            string scultaName = System.FormattableString.Invariant($"Btn_{size.x:0.00}x{size.y:0.00}x{depth:0.00}_r{radius:0.00}");
+            var scultaMesh = AssetDatabase.LoadAssetAtPath<Mesh>($"Assets/Resources/Models/Lobby/{scultaName}.obj");
+            if (scultaMesh != null)
+                return scultaMesh;
+
             if (!AssetDatabase.IsValidFolder(MeshFolder))
                 AssetDatabase.CreateFolder("Assets/Lobby", "Meshes");
             string name = System.FormattableString.Invariant($"Rounded_{size.x:0.00}x{size.y:0.00}x{depth:0.00}_r{radius:0.00}");
