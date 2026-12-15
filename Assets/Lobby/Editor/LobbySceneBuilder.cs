@@ -64,7 +64,7 @@ namespace IPZ.Lobby
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
                 return;
 
-            font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            font = NeonStyle.GetFont();
             var (metalMap, metalNormal) = BrushedMetalTextures("ButtonMetal", 512, 0.03f, 0.18f);
             buttonMaterial = LitTexturedMaterial("ButtonFlat", Color.white, metalMap, metalNormal, 0.45f, 0.52f, 0.15f);
             panelMaterial = LitTexturedMaterial("Panel", ZutColors.Deep, metalMap, metalNormal, 0.35f, 0.48f, 0.12f);

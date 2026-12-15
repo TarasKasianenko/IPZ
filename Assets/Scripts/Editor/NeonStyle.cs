@@ -97,11 +97,17 @@ namespace IPZ.Style
             return material;
         }
 
-        // 3D-текст із вбудованим шрифтом; size — зручний масштаб (1 ≈ звичайний підпис).
+        public static Font GetFont()
+        {
+            var font = AssetDatabase.LoadAssetAtPath<Font>("Assets/Fonts/RobotoMono-Regular.ttf");
+            return font != null ? font : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        }
+
+        // 3D-текст із єдиним шрифтом проєкту; size — зручний масштаб (1 ≈ звичайний підпис).
         public static TextMesh Text(Transform parent, string name, string text, float size, Vector3 position, Color color,
             FontStyle style = FontStyle.Normal)
         {
-            var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            var font = GetFont();
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
             go.transform.localPosition = position;

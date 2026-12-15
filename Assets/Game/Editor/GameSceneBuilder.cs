@@ -33,7 +33,7 @@ namespace IPZ.AirHockey
             if (!AssetDatabase.IsValidFolder(ArtFolder))
                 AssetDatabase.CreateFolder("Assets/Game", "Art");
 
-            font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            font = NeonStyle.GetFont();
             var tableTexture = SaveTexture("Table", PaintTable(2048, 1024));
 
             var surfaceMaterial = GetMaterial("TableSurface", "Universal Render Pipeline/Unlit", Color.white, tableTexture);
