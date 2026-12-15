@@ -1,1 +1,6 @@
-projectile_cube = box(0.8, 0.8, 0.8) | bevel(all, 0.06)
+# Heavy reinforced cube with beveled edges and recessed panels on all 6 faces
+_body = box(0.8, 0.8, 0.8) | bevel(all, 0.06)
+_px = box(0.90, 0.46, 0.46)
+_py = box(0.46, 0.90, 0.46)
+_pz = box(0.46, 0.46, 0.90)
+projectile_cube = _body | cut(_px) | cut(_py) | cut(_pz) | add(box(0.66, 0.66, 0.66))

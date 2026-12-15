@@ -1,2 +1,5 @@
+# 3D beveled shuriken throwing star with central hub
 _pts = [((0.45 + 0.17 * cos(k * pi)) * cos(k * pi / 5 + pi / 2), (0.45 + 0.17 * cos(k * pi)) * sin(k * pi / 5 + pi / 2)) for k in range(10)]
-projectile_star = extrude2d(_pts, -0.25, 0.25) | bevel(top_rim, 0.03) | bevel(bottom_rim, 0.03)
+_star = extrude2d(_pts, -0.22, 0.22) | bevel(top_rim, 0.04) | bevel(bottom_rim, 0.04)
+_hub = cyl(0.16, 0.50, segs=16, axis=z) | bevel(top_rim, 0.03) | bevel(bottom_rim, 0.03)
+projectile_star = _star | add(_hub) | smooth(35)

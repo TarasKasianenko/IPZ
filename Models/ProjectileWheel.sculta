@@ -1,4 +1,6 @@
-_rim = pipe(0.55, 0.36, 0.25, segs=24) | bevel(outer_rim, 0.03)
+# Heavy spoked wheel with outer tread lugs
+_rim = pipe(0.53, 0.35, 0.25, segs=24) | bevel(outer_rim, 0.03)
 _hub = cyl(0.18, 0.28, segs=16, axis=z) | bevel(top_rim, 0.02) | bevel(bottom_rim, 0.02)
-_spokes = [box(0.08, 0.42, 0.14, at=(0, 0.24, 0)) | rot(0, 0, k * 72) for k in range(5)]
-projectile_wheel = _rim | add(_hub) | add(_spokes) | smooth(35)
+_spokes = [box(0.08, 0.40, 0.14, at=(0, 0.23, 0)) | rot(0, 0, k * 72) for k in range(5)]
+_lugs = [box(0.08, 0.06, 0.22, at=(0, 0.53, 0)) | rot(0, 0, k * 30) for k in range(12)]
+projectile_wheel = _rim | add(_hub) | add(_spokes) | add(_lugs) | smooth(35)

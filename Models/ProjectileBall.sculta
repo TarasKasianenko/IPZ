@@ -1,1 +1,5 @@
-projectile_ball = icosphere(0.42, subdiv=2) | smooth(45)
+# Detailed heavy cannonball with recessed equatorial and meridian grooves
+_base = icosphere(0.42, subdiv=2)
+_eq = pipe(0.44, 0.385, 0.055, segs=24)
+_mer = _eq | rot(90, 0, 0)
+projectile_ball = _base | cut(_eq) | cut(_mer) | smooth(35)
