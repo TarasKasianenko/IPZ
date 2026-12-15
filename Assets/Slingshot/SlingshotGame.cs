@@ -420,7 +420,7 @@ namespace IPZ.Slingshot
                     playerCams[p].targetTexture = null;
                     if (viewTextures[p] != null)
                         viewTextures[p].Release();
-                    viewTextures[p] = new RenderTexture(width, height, 24) { antiAliasing = 1 };
+                    viewTextures[p] = new RenderTexture(width, height, 24) { antiAliasing = 4 };
                     playerCams[p].targetTexture = viewTextures[p];
                     viewQuads[p].GetComponent<Renderer>().sharedMaterial.SetTexture("_BaseMap", viewTextures[p]);
                 }

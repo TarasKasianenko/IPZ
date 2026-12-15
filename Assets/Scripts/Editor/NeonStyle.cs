@@ -18,8 +18,12 @@ namespace IPZ.Style
         public static void SetUpCamera(Camera camera)
         {
             camera.allowHDR = true;
+            camera.allowMSAA = true;
             camera.backgroundColor = ZutColors.Night;
-            camera.GetUniversalAdditionalCameraData().renderPostProcessing = true;
+            var data = camera.GetUniversalAdditionalCameraData();
+            data.renderPostProcessing = true;
+            data.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+            data.antialiasingQuality = AntialiasingQuality.High;
         }
 
         // Глобальний об'єм постобробки з ефектом bloom для всієї сцени.
