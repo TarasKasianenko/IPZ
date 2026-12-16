@@ -28,6 +28,8 @@ namespace IPZ.AirHockey
         const float PinchReleaseSeconds = 0.08f;
         // Згладжування відношення щипка між кадрами (0..1, більше — швидше реагує).
         const float PinchSmoothing = 0.6f;
+        // Біля краю кадру MediaPipe домальовує обрізані пальці навмання, тож там щипок не відпускається.
+        const float PinchEdgeMargin = 0.04f;
 
         readonly Vector3[] points = new Vector3[HandTrackingReceiver.LandmarkCount];
         // Слоти трекера (номери рук 0–3), з яких цей гравець бере руку.
@@ -158,7 +160,7 @@ namespace IPZ.AirHockey
                 pinchOpenSince = float.NaN;
                 return pinchRatio < PinchPressRatio;
             }
-            if (pinchRatio < PinchReleaseRatio)
+            if (pinchRatio < PinchReleaseRatio || NearEdge(ThumbTip) || NearEdge(IndexTip))
             {
                 pinchOpenSince = float.NaN;
                 return true;
@@ -167,6 +169,10 @@ namespace IPZ.AirHockey
                 pinchOpenSince = now;
             return now - pinchOpenSince < PinchReleaseSeconds;
         }
+
+        bool NearEdge(int i) =>
+            points[i].x < PinchEdgeMargin || points[i].x > 1f - PinchEdgeMargin ||
+            points[i].y < PinchEdgeMargin || points[i].y > 1f - PinchEdgeMargin;
 
         // Палець вважається випрямленим, якщо кінчик далі від зап'ястя, ніж середній суглоб.
         // Усі чотири випрямлені — долоня; жоден — кулак або «великий палець угору», якщо великий відставлений і стирчить вгору.
