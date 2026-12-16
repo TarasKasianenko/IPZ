@@ -46,7 +46,6 @@ namespace IPZ.Lobby
         [SerializeField] string gameSceneName = "Game";
         [SerializeField] string mazeSceneName = "Maze";
         [SerializeField] string slingshotSceneName = "Slingshot";
-        [SerializeField] string runnerSceneName = "Runner";
         // Скільки секунд після руху миші вона має пріоритет над рукою.
         [SerializeField] float mouseOverrideSeconds = 2f;
 
@@ -234,9 +233,6 @@ namespace IPZ.Lobby
                 case MenuAction.PlaySlingshot:
                     Play(slingshotSceneName);
                     break;
-                case MenuAction.PlayRunner:
-                    Play(runnerSceneName);
-                    break;
                 case MenuAction.Players:
                     players = players == 1 ? 2 : 1;
                     PlayerPrefs.SetInt(PlayersKey, players);
@@ -253,8 +249,6 @@ namespace IPZ.Lobby
                         "Gra 3 – Proca: złap pocisk szczypnięciem, odciągnij\n" +
                         "(z kamerą RealSense – dłonią do siebie) i puść.\n" +
                         "Zbij wszystkie cele w fortecy rywala.\n\n" +
-                        "Gra 4 – Bieg: całe ciało. Krok w bok – tor,\n" +
-                        "podskok – skok, przysiad – przewrót. Zbieraj monety.\n\n" +
                         "Otwarta dłoń: start.  Pięść przez sekundę: pauza.\n" +
                         "Kciuk w górę: jeszcze raz.");
                     break;
@@ -274,9 +268,9 @@ namespace IPZ.Lobby
                 case MenuAction.About:
                     OpenInfo("O projekcie",
                         "Inżynierski projekt zespołowy 1\n" +
-                        "Gry: Air Hockey, Labirynt, Proca i Bieg\n\n" +
-                        "Sterowanie gestami dłoni i ruchem ciała:\n" +
-                        "kamera, MediaPipe Hand i Pose Landmarker oraz Unity.");
+                        "Gry: Air Hockey, Labirynt i Proca\n\n" +
+                        "Sterowanie gestami dłoni:\n" +
+                        "kamera, MediaPipe Hand Landmarker i Unity.");
                     break;
                 case MenuAction.Cameras:
                     cameras.Open();

@@ -97,9 +97,6 @@ namespace IPZ
             }
             if (receiver != null)
             {
-                // У грі «Bieg» гравець керує всім тілом, і рук трекер може не бачити.
-                if (receiver.HasPose)
-                    return true;
                 for (int i = 0; i < HandTrackingReceiver.HandCount; i++)
                     if (receiver.TryGetHand(i, handPoints))
                         return true;
