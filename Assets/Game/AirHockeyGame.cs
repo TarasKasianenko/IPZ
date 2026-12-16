@@ -1,3 +1,4 @@
+using IPZ.Guide;
 using IPZ.Tracking;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -78,6 +79,7 @@ namespace IPZ.AirHockey
 
         HandTrackingReceiver receiver;
         GameAudio gameAudio;
+        ControlsGuide guide;
         PlayerHand[] hands;
         MaterialPropertyBlock flashBlock;
         Color flashColor;
@@ -97,6 +99,8 @@ namespace IPZ.AirHockey
         {
             receiver = GetComponent<HandTrackingReceiver>();
             gameAudio = GetComponent<GameAudio>();
+            // Анімована інструкція без тексту під панеллю повідомлень: як керувати грою.
+            guide = ControlsGuide.Attach(messagePanel.gameObject, GuideArt.AirHockey);
             flashBlock = new MaterialPropertyBlock();
             Application.runInBackground = true;
             AudioListener.volume = PlayerPrefs.GetInt(SoundKey, 1) == 1 ? 1f : 0f;
@@ -451,6 +455,7 @@ namespace IPZ.AirHockey
             messageText.text = message;
             detailText.text = detail;
             messagePanel.SetActive(message.Length > 0);
+            guide.SetVisible(state == State.Waiting || state == State.Paused);
             hintText.text = LostHandText();
         }
 

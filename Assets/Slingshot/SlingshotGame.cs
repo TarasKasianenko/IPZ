@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using IPZ.AirHockey;
+using IPZ.Guide;
 using IPZ.Tracking;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -172,6 +173,7 @@ namespace IPZ.Slingshot
 
         HandTrackingReceiver receiver;
         GameAudio gameAudio;
+        ControlsGuide guide;
         PlayerHand[] hands;
         Transform world;
         Transform fortRoot;
@@ -222,6 +224,8 @@ namespace IPZ.Slingshot
         {
             receiver = GetComponent<HandTrackingReceiver>();
             gameAudio = GetComponent<GameAudio>();
+            // Анімована інструкція без тексту під панеллю повідомлень: як керувати грою.
+            guide = ControlsGuide.Attach(messagePanel.gameObject, GuideArt.Slingshot);
             Application.runInBackground = true;
             AudioListener.volume = PlayerPrefs.GetInt(SoundKey, 1) == 1 ? 1f : 0f;
 
@@ -1407,6 +1411,7 @@ namespace IPZ.Slingshot
             messageText.text = message;
             detailText.text = detail;
             messagePanel.SetActive(message.Length > 0);
+            guide.SetVisible(state == State.Waiting || state == State.Paused);
 
             hintText.text = state == State.Aiming ? AimHint() : "";
         }
