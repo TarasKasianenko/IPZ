@@ -34,6 +34,8 @@ namespace IPZ.Slingshot
         const float KillRange = 26f;
         // Ціль — куля, і без опору обертанню вона скочується з дошки від найменшого осідання фортеці.
         const float TargetAngularDamping = 4f;
+        // Ціль, чий центр нижче за цю висоту, лежить на землі (земля на y = 0, радіус цілі 0.42).
+        const float GroundedTargetY = FortPiece.TargetDiameter * 0.5f + 0.12f;
 
         enum State { Waiting, TurnIntro, Aiming, Flying, Paused, Finished }
 
@@ -305,7 +307,9 @@ namespace IPZ.Slingshot
             var behind = new Vector3(behindSide, rest.y + behindHeight, rest.z - facing * behindDistance);
             position = behind;
             look = fort;
-            if (state != State.Flying || p != current)
+            // Пауза посеред польоту лишає камеру там, де вона була, а не повертає її за рогатку.
+            bool flying = state == State.Flying || (state == State.Paused && stateBeforePause == State.Flying);
+            if (!flying || p != current)
                 return;
 
             if (projectile != null)
@@ -1039,6 +1043,8 @@ namespace IPZ.Slingshot
         /// Кінець ходу: перевіряємо перемогу, інакше хід переходить до іншого гравця.
         void EndTurn()
         {
+            // Цілі, що впали саме зараз, мають потрапити в рахунок до перевірки кінця матчу.
+            CullOutOfBounds();
             if (IsMatchOver())
             {
                 gameAudio.PlayGoal();
@@ -1158,8 +1164,12 @@ namespace IPZ.Slingshot
         }
 
         /// Тіла, що вилетіли за межі поля, прибираються. Ціль, що впала за край, теж зараховується.
+        /// Ціль, що лежить на землі, теж зараховується — навіть якщо скотилася вже після польоту й «заснула»:
+        /// від сплячого тіла зіткнень із землею більше не надходить, і без цієї перевірки вона б не рахувалася.
+        /// До першого пострілу не рахується, щоб фортеця, що осідає на старті, не дарувала очок.
         void CullOutOfBounds()
         {
+            bool anyShot = shotsTaken[0] + shotsTaken[1] > 0;
             for (int i = bodies.Count - 1; i >= 0; i--)
             {
                 var body = bodies[i];
@@ -1169,6 +1179,11 @@ namespace IPZ.Slingshot
                     continue;
                 }
                 var p = body.transform.position;
+                if (anyShot && body.Kind == BodyKind.Target && p.y < GroundedTargetY)
+                {
+                    Break(body);
+                    continue;
+                }
                 if (p.y > KillY && Mathf.Abs(p.x) < KillRange && Mathf.Abs(p.z) < KillRange)
                     continue;
                 if (body.Kind == BodyKind.Target)
