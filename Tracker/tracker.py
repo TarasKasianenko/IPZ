@@ -5,6 +5,7 @@
 import argparse
 import glob
 import json
+import math
 import re
 import socket
 import sys
@@ -66,6 +67,15 @@ DEPTH_MIN_SAMPLES = 6
 DEPTH_PERCENTILE = 30
 INDEX_TIP = 8
 DEPTH_LANDMARKS = (5, 6, 7, 8, 9)
+# Слідкування за руками між кадрами: центр долоні рахується по зап'ястю й основах пальців; рука, що зникла
+# не довше TRACK_MEMORY с і зсунулася не більше TRACK_MAX_JUMP (частки висоти кадру), лишається у своєму слоті.
+# Дві детекції, чиї точки в середньому ближчі за DUPLICATE_DISTANCE розміру долоні, — це одна й та сама рука.
+# Біля центральної лінії (±SHARED_MARGIN ширини кадру) нова рука може дістатися будь-якому гравцю.
+PALM_LANDMARKS = (0, 5, 9, 13, 17)
+TRACK_MEMORY = 0.4
+TRACK_MAX_JUMP = 0.35
+DUPLICATE_DISTANCE = 0.25
+SHARED_MARGIN = 0.08
 
 
 # Завантажує модель при першому запуску.
@@ -426,39 +436,110 @@ def hand_label(name, mirrored):
     return {"Left": "Right", "Right": "Left"}.get(name, name)
 
 
-# Розкладає до двох рук гравця по слотах «ліва»/«права»; якщо обидві визначено однаково, друга йде в інший слот.
-def place_hands(slots, player, hands):
-    for lms, label in sorted(hands, key=lambda h: h[0][0].x)[:HANDS_PER_PLAYER]:
-        side = SIDES.index(label) if label in SIDES else 0
-        if slots[player * HANDS_PER_PLAYER + side] is not None:
-            side = 1 - side
-        slots[player * HANDS_PER_PLAYER + side] = lms
+# Одна знайдена рука: точки, ліва/права, впевненість моделі, центр долоні (x у пропорціях кадру) і розмір долоні.
+class Hand:
+    def __init__(self, lms, label, score, aspect):
+        self.lms = lms
+        self.label = label
+        self.score = score
+        self.aspect = aspect
+        self.x = sum(lms[i].x for i in PALM_LANDMARKS) / len(PALM_LANDMARKS)
+        y = sum(lms[i].y for i in PALM_LANDMARKS) / len(PALM_LANDMARKS)
+        self.centre = (self.x * aspect, y)
+        self.size = math.hypot((lms[0].x - lms[9].x) * aspect, lms[0].y - lms[9].y)
 
 
-# Пари (точки руки, ліва/права) з результату MediaPipe.
-def labelled(result, mirrored):
-    return [(lms, hand_label(cats[0].category_name, mirrored))
-            for lms, cats in zip(result.hand_landmarks, result.handedness)]
+# Середня відстань між відповідними точками двох рук.
+def landmark_gap(first, second):
+    return sum(math.hypot((a.x - b.x) * first.aspect, a.y - b.y) for a, b in zip(first.lms, second.lms)) / len(first.lms)
 
 
-# Одна камера на двох: ліва половина кадру — гравець 1, права — гравець 2 (за положенням зап'ястя).
-def assign_shared(result, mirrored):
-    halves = [[] for _ in range(PLAYERS)]
-    for lms, label in labelled(result, mirrored):
-        halves[min(int(lms[0].x * PLAYERS), PLAYERS - 1)].append((lms, label))
+# Руки з результату MediaPipe без дублікатів (модель іноді повертає ту саму руку двічі — дубль забирав би слот).
+def detected_hands(result, mirrored, aspect):
+    hands = [Hand(lms, hand_label(cats[0].category_name, mirrored), cats[0].score, aspect)
+             for lms, cats in zip(result.hand_landmarks, result.handedness)]
+    kept = []
+    for hand in sorted(hands, key=lambda h: -h.score):
+        if all(landmark_gap(hand, other) > DUPLICATE_DISTANCE * max(hand.size, other.size) for other in kept):
+            kept.append(hand)
+    return kept
+
+
+# Пам'ятає, де була рука в кожному слоті, щоб рука лишалася у «своєму» слоті й гравця з кадру в кадр.
+class SlotTracker:
+    def __init__(self):
+        self.last = [None] * (PLAYERS * HANDS_PER_PLAYER)
+
+    def _recent(self, slot, now):
+        return self.last[slot] is not None and now - self.last[slot][1] <= TRACK_MEMORY
+
+    # players_of(hand) — яким гравцям може належати нова рука; home_of(hand) — чий це бік кадру.
+    # keep_any: рука, яку вже відстежуємо, лишається зі своїм гравцем, навіть якщо перейшла центральну лінію.
+    def assign(self, hands, players_of, home_of, now, slots, keep_any=False):
+        allowed = [players_of(hand) for hand in hands]
+        # Спершу продовжуємо відомі руки: найближчі пари «рука — недавній слот».
+        pairs = []
+        for i, hand in enumerate(hands):
+            for slot in range(len(slots)):
+                if (not keep_any and slot // HANDS_PER_PLAYER not in allowed[i]) or not self._recent(slot, now):
+                    continue
+                distance = math.dist(hand.centre, self.last[slot][0])
+                if distance <= TRACK_MAX_JUMP:
+                    pairs.append((distance, i, slot))
+
+        placed = {}
+        for _, i, slot in sorted(pairs):
+            if i not in placed and slot not in placed.values():
+                placed[i] = slot
+
+        # Нові руки — у вільний слот: свого боку кадру, не зайнятий недавно іншою рукою, за міткою ліва/права.
+        for i in sorted(set(range(len(hands))) - set(placed), key=lambda k: hands[k].x):
+            free = [slot for slot in range(len(slots))
+                    if slot // HANDS_PER_PLAYER in allowed[i] and slot not in placed.values()]
+            if not free:
+                continue
+            placed[i] = min(free, key=lambda slot: (slot // HANDS_PER_PLAYER != home_of(hands[i]),
+                                                    self._recent(slot, now),
+                                                    SIDES[slot % HANDS_PER_PLAYER] != hands[i].label))
+
+        for i, slot in placed.items():
+            slots[slot] = hands[i].lms
+            self.last[slot] = (hands[i].centre, now)
+        return slots
+
+
+# Половина кадру, де стоїть рука: ліва — гравець 1, права — гравець 2.
+def shared_home(hand):
+    return min(int(hand.x * PLAYERS), PLAYERS - 1)
+
+
+def shared_players(hand):
+    if abs(hand.x - 0.5) < SHARED_MARGIN:
+        return set(range(PLAYERS))
+    return {shared_home(hand)}
+
+
+# Одна камера на двох: нова рука належить гравцю своєї половини кадру, а відстежувана лишається з ним,
+# навіть коли зайде за центр (наприклад, коли гравець 2 натягує рогатку до себе й рука зміщується до центру кадру).
+def assign_shared(tracker, result, mirrored, aspect, now):
     slots = [None] * (PLAYERS * HANDS_PER_PLAYER)
-    for player, hands in enumerate(halves):
-        place_hands(slots, player, hands)
-    return slots
+    return tracker.assign(detected_hands(result, mirrored, aspect), shared_players, shared_home, now, slots,
+                          keep_any=True)
 
 
 # Окрема камера в кожного: усі руки з кадру камери гравця належать йому.
-def assign_separate(results, mirrored):
+def assign_separate(tracker, results, mirrored, aspects, now):
     slots = [None] * (PLAYERS * HANDS_PER_PLAYER)
-    for player, result in enumerate(results):
+    for player, (result, aspect) in enumerate(zip(results, aspects)):
         if result is not None:
-            place_hands(slots, player, labelled(result, mirrored))
+            tracker.assign(detected_hands(result, mirrored, aspect),
+                           lambda hand, p=player: {p}, lambda hand, p=player: p, now, slots)
     return slots
+
+
+def frame_aspect(frame):
+    h, w = frame.shape[:2]
+    return w / h
 
 
 # Відстань до точки руки в метрах: ближчий перцентиль валідних пікселів у невеликому вікні навколо неї (0 — немає даних).
@@ -586,11 +667,13 @@ def main():
     model = ensure_model()
     mirrored = not args.no_mirror
 
-    # Детектор рук MediaPipe у режимі відео (використовує попередні кадри для стабільності).
+    # Детектор рук MediaPipe шукає руки в кожному кадрі заново (режим IMAGE): у режимі VIDEO він стежить
+    # за вже знайденими руками й пропускає нову руку поруч із ними, тож рука другого гравця часто «не бачилась».
+    # Стабільність між кадрами дає SlotTracker.
     def make_landmarker(hands):
         return vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
             base_options=BaseOptions(model_asset_path=model),
-            running_mode=vision.RunningMode.VIDEO,
+            running_mode=vision.RunningMode.IMAGE,
             num_hands=hands,
         ))
 
@@ -619,6 +702,7 @@ def main():
     threading.Thread(target=cameras.scan, daemon=True).start()
 
     frame_index = 0
+    tracker = SlotTracker()
     start = time.monotonic()
     last_ts = 0
     last_reopen = 0.0
@@ -663,16 +747,17 @@ def main():
                 missed_frames = 0
                 timestamp_ms = max(last_ts + 1, int((time.monotonic() - start) * 1000))
                 last_ts = timestamp_ms
-                first_result = first_landmarker.detect_for_video(to_image(first), timestamp_ms)
+                first_result = first_landmarker.detect(to_image(first))
 
                 second, second_depth = read(cameras.p2_cap) if cameras.p2_cap is not None else (None, None)
                 # Немає другої камери — руки ділимо за половинами першого кадру.
                 if second is None:
-                    slots = assign_shared(first_result, mirrored)
+                    slots = assign_shared(tracker, first_result, mirrored, frame_aspect(first), time.monotonic())
                     depths = [hand_depth(lms, first_depth) for lms in slots]
                 else:
-                    second_result = second_landmarker.detect_for_video(to_image(second), timestamp_ms)
-                    slots = assign_separate([first_result, second_result], mirrored)
+                    second_result = second_landmarker.detect(to_image(second))
+                    slots = assign_separate(tracker, [first_result, second_result], mirrored,
+                                            [frame_aspect(first), frame_aspect(second)], time.monotonic())
                     depths = [hand_depth(lms, first_depth if i // HANDS_PER_PLAYER == 0 else second_depth)
                               for i, lms in enumerate(slots)]
 
