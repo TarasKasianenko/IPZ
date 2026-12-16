@@ -65,12 +65,12 @@ namespace IPZ.Slingshot
             if (Kind == BodyKind.Projectile || Time.time < armedAt)
                 return;
 
-            float impulse = collision.impulse.magnitude;
+            float impulse = collision.impulse.magnitude / game.ImpactScale;
 
             // Удар снарядом посилюється його множником (наприклад, трикутник «ріже» сильніше).
             var other = collision.collider.GetComponentInParent<SlingshotBody>();
             if (other != null && other.Kind == BodyKind.Projectile)
-                impulse *= other.DamageMultiplier;
+                impulse *= other.DamageMultiplier * game.ProjectileImpactBoost;
 
             float damage = impulse - MinImpulse;
             if (damage <= 0f)

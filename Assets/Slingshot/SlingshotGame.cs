@@ -58,11 +58,11 @@ namespace IPZ.Slingshot
 
         static readonly ShapeInfo[] Shapes =
         {
-            new ShapeInfo { Kind = ShapeKind.Ball, Name = "Kula", Description = "toczy się po trafieniu", Mass = 2f, Bounce = 0.3f, Friction = 0.4f, Damage = 1f, Speed = 1f },
-            new ShapeInfo { Kind = ShapeKind.Cube, Name = "Kostka", Description = "ciężka, nie toczy się", Mass = 3f, Bounce = 0.05f, Friction = 0.9f, Damage = 1.1f, Speed = 0.95f },
+            new ShapeInfo { Kind = ShapeKind.Ball, Name = "Kula", Description = "lekka i szybka, toczy się po trafieniu", Mass = 1.4f, Bounce = 0.3f, Friction = 0.4f, Damage = 1.8f, Speed = 1.15f },
+            new ShapeInfo { Kind = ShapeKind.Cube, Name = "Kostka", Description = "ciężka, nie toczy się", Mass = 3f, Bounce = 0.05f, Friction = 0.9f, Damage = 1.1f, Speed = 0.97f },
             new ShapeInfo { Kind = ShapeKind.Triangle, Name = "Trójkąt", Description = "lekki i ostry, mocno tnie", Mass = 1.4f, Bounce = 0.1f, Friction = 0.6f, Damage = 1.7f, Speed = 1.05f },
             new ShapeInfo { Kind = ShapeKind.Star, Name = "Gwiazda", Description = "sprężysta, odbija się", Mass = 1.8f, Bounce = 0.65f, Friction = 0.3f, Damage = 1.15f, Speed = 1f },
-            new ShapeInfo { Kind = ShapeKind.Wheel, Name = "Koło", Description = "bardzo ciężkie, wolniejsze", Mass = 5f, Bounce = 0.15f, Friction = 0.5f, Damage = 1.2f, Speed = 0.85f, Rolling = 5f },
+            new ShapeInfo { Kind = ShapeKind.Wheel, Name = "Koło", Description = "bardzo ciężkie, wolniejsze", Mass = 5f, Bounce = 0.15f, Friction = 0.5f, Damage = 1.2f, Speed = 0.92f, Rolling = 5f },
         };
 
         [Header("Scene")]
@@ -97,9 +97,17 @@ namespace IPZ.Slingshot
         [SerializeField, Tooltip("Коротший натяг вважається скасованим пострілом.")]
         float minPull = 0.4f;
         [SerializeField] float maxLaunchSpeed = 16f;
+        [SerializeField, Min(0.5f), Tooltip("Темп польоту k: швидкість ×k, гравітація ×k². Траєкторія та сама, але снаряд долітає в k разів швидше.")]
+        float flightTempo = 1.6f;
+        [SerializeField, Min(0.1f), Tooltip("Загальний множник сили ударів снаряда по фортеці.")]
+        float projectileImpactBoost = 1.35f;
+        [SerializeField, Range(0.3f, 1f), Tooltip("Крива сили натягу: менше 1 — уже неповний натяг дає сильний постріл, 1 — лінійно.")]
+        float pullCurve = 0.6f;
+        [SerializeField, Tooltip("Матеріал сліду за снарядом у польоті.")]
+        Material trailMaterial;
         [Header("3D pull (depth camera)")]
         [SerializeField, Tooltip("На скільки метрів треба відвести руку до себе (від камери) для повного натягу.")]
-        float depthPullMetres = 0.25f;
+        float depthPullMetres = 0.18f;
         [SerializeField, Tooltip("Кут пострілу, коли рука не зсунута вгору чи вниз, у градусах.")]
         float depthBaseAngle = 35f;
         [SerializeField, Tooltip("Скільки градусів кута дає зсув руки вниз на 1 метр (як у справжній рогатці: нижче — вище летить).")]
@@ -127,15 +135,17 @@ namespace IPZ.Slingshot
         [SerializeField, Tooltip("На якій висоті фортеці суперника тримається погляд камери.")]
         float lookHeight = 1.8f;
         [SerializeField] float cameraSharpness = 3.5f;
+        [SerializeField, Tooltip("Наскільки щільно камера тримається за снарядом у польоті.")]
+        float flightCameraSharpness = 7f;
 
         [Header("Flow")]
         [SerializeField] float readySeconds = 0.6f;
         [SerializeField] float commandSeconds = 1f;
         [SerializeField] float menuSeconds = 3f;
         [SerializeField] float introSeconds = 1.3f;
-        [SerializeField] float minFlightSeconds = 1.5f;
+        [SerializeField] float minFlightSeconds = 1.1f;
         [SerializeField] float maxFlightSeconds = 9f;
-        [SerializeField] float quietSeconds = 0.6f;
+        [SerializeField] float quietSeconds = 0.45f;
 
         // Уламки, що розлітаються, коли блок ламається. Рухаються вручну, без фізики.
         class Debris
@@ -177,6 +187,7 @@ namespace IPZ.Slingshot
         // Скільки цілей було у фортеці суперника на початку матчу (для підсумку в одиночному режимі).
         int targetsAtStart;
         float defaultFixedDelta;
+        Vector3 defaultGravity;
 
         // Стан натягування рогатки.
         bool pulling, pullByMouse, pullByDepth, needRelease;
@@ -214,10 +225,13 @@ namespace IPZ.Slingshot
             Application.runInBackground = true;
             AudioListener.volume = PlayerPrefs.GetInt(SoundKey, 1) == 1 ? 1f : 0f;
 
-            // Дрібніший крок фізики, щоб вежі з блоків стояли стабільно. Старе значення
-            // повертається при виході зі сцени, щоб не вплинути на інші ігри.
+            // Дрібніший крок фізики, щоб вежі з блоків стояли стабільно, і гравітація ×k² для швидшого польоту.
+            // Крок зменшується в k разів, щоб посилена гравітація не розхитувала вежі.
+            // Старі значення повертаються при виході зі сцени, щоб не вплинути на інші ігри.
             defaultFixedDelta = Time.fixedDeltaTime;
-            Time.fixedDeltaTime = 1f / 60f;
+            defaultGravity = Physics.gravity;
+            Time.fixedDeltaTime = 1f / (60f * flightTempo);
+            Physics.gravity = defaultGravity * (flightTempo * flightTempo);
             Time.timeScale = 1f;
 
             // Гравець 1 керує лівими слотами трекера (0–1), гравець 2 правими (2–3).
@@ -255,6 +269,7 @@ namespace IPZ.Slingshot
         void OnDestroy()
         {
             Time.fixedDeltaTime = defaultFixedDelta;
+            Physics.gravity = defaultGravity;
             Time.timeScale = 1f;
             if (viewTextures != null)
                 foreach (var texture in viewTextures)
@@ -403,7 +418,8 @@ namespace IPZ.Slingshot
 
         void UpdateCamera(float dt)
         {
-            float t = 1f - Mathf.Exp(-cameraSharpness * dt);
+            float sharpness = state == State.Flying ? flightCameraSharpness : cameraSharpness;
+            float t = 1f - Mathf.Exp(-sharpness * dt);
             for (int p = 0; p < playerCams.Length; p++)
             {
                 CameraGoal(p, out var position, out var look);
@@ -980,11 +996,40 @@ namespace IPZ.Slingshot
             return -AimDirection(current, pitch, yaw) * length;
         }
 
-        // Початкова швидкість: протилежна натягу, пропорційна його довжині, з урахуванням снаряда.
+        // Початкова швидкість: протилежна натягу, росте з його довжиною за кривою pullCurve, з урахуванням снаряда й темпу.
         Vector3 LaunchVelocity()
         {
+            float amount = Mathf.Clamp01(pull.magnitude / maxPull);
+            if (amount < 1e-4f)
+                return Vector3.zero;
             var info = ShapeOf(sequence[Mathf.Min(shotsTaken[current], sequence.Length - 1)]);
-            return -pull / maxPull * maxLaunchSpeed * info.Speed;
+            float speed = Mathf.Pow(amount, pullCurve) * maxLaunchSpeed * flightTempo * info.Speed;
+            return -pull.normalized * speed;
+        }
+
+        /// Сила ударів зведена до звичайного темпу, щоб швидший політ сам по собі не руйнував фортеці легше.
+        public float ImpactScale => flightTempo;
+
+        /// Додатковий множник ударів саме снарядом (на осідання блоків не діє, щоб фортеця не розсипалася сама).
+        public float ProjectileImpactBoost => projectileImpactBoost;
+
+        void AddTrail(GameObject go)
+        {
+            if (trailMaterial == null)
+                return;
+            var trail = go.AddComponent<TrailRenderer>();
+            trail.time = 0.35f;
+            trail.widthMultiplier = 0.55f;
+            trail.widthCurve = AnimationCurve.Linear(0f, 1f, 1f, 0f);
+            trail.minVertexDistance = 0.08f;
+            var color = ZutColors.Light(ZutColors.Player(current));
+            trail.colorGradient = new Gradient
+            {
+                colorKeys = new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(color, 1f) },
+                alphaKeys = new[] { new GradientAlphaKey(0.6f, 0f), new GradientAlphaKey(0f, 1f) },
+            };
+            trail.sharedMaterial = trailMaterial;
+            trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
 
         void Launch()
@@ -998,7 +1043,8 @@ namespace IPZ.Slingshot
             rb.isKinematic = false;
             rb.WakeUp();
             rb.linearVelocity = LaunchVelocity();
-            rb.angularVelocity = new Vector3((current == 0 ? 1f : -1f) * 3f, 0f, 0f);
+            rb.angularVelocity = new Vector3((current == 0 ? 1f : -1f) * 3f * flightTempo, 0f, 0f);
+            AddTrail(projectile.gameObject);
             shotsTaken[current]++;
             pull = Vector3.zero;
             quietTime = 0f;
@@ -1284,7 +1330,8 @@ namespace IPZ.Slingshot
                 var gravity = Physics.gravity;
                 for (int i = 0; i < aimDots.Count; i++)
                 {
-                    float t = (i + 1) * 0.07f;
+                    // Крок у часі ділиться на темп, щоб точки покривали той самий відрізок траєкторії.
+                    float t = (i + 1) * 0.07f / flightTempo;
                     aimDots[i].position = origin + velocity * t + 0.5f * gravity * t * t;
                     aimDots[i].GetComponent<Renderer>().sharedMaterial = dotMaterials[current];
                 }

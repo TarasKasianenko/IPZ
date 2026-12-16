@@ -175,6 +175,7 @@ namespace IPZ.Slingshot
             SetArray(so, "targetMaterials", targets);
             SetArray(so, "projectileMaterials", projectiles);
             SetArray(so, "dotMaterials", dots);
+            so.FindProperty("trailMaterial").objectReferenceValue = AssetDatabase.LoadAssetAtPath<Material>("Assets/Game/Art/PuckTrail.mat");
             so.ApplyModifiedPropertiesWithoutUndo();
 
             EditorSceneManager.SaveScene(scene, ScenePath);
