@@ -26,6 +26,7 @@ namespace IPZ.Lobby
             ("GRA 1", "Air Hockey", MenuAction.Play),
             ("GRA 2", "Labirynt", MenuAction.PlayMaze),
             ("GRA 3", "Proca", MenuAction.PlaySlingshot),
+            ("GRA 4", "Bieg", MenuAction.PlayRunner),
         };
 
         // Решта кнопок у сітці по 4 в ряд; останній неповний ряд центрується.
@@ -43,8 +44,9 @@ namespace IPZ.Lobby
         };
 
         // Розміри й відступи сітки (світові одиниці, камера дивиться з z = -10).
-        static readonly Vector2 GameSize = new Vector2(5.7f, 1.75f);
-        const float GameSpacing = 6.25f;
+        // Чотири гри в ряд — тієї ж ширини, що й колонки налаштувань під ними.
+        static readonly Vector2 GameSize = new Vector2(4.45f, 1.75f);
+        const float GameSpacing = 4.8f;
         const float GameRowY = 1.85f;
         static readonly Vector2 SettingSize = new Vector2(4.45f, 1f);
         const float SettingSpacingX = 4.8f;

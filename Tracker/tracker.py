@@ -32,6 +32,12 @@ except ImportError:
 # Модель MediaPipe завантажується один раз і зберігається поруч зі скриптом; вибір камер зберігається в cameras.json.
 MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task"
 MODEL_PATH = Path(__file__).with_name("hand_landmarker.task")
+# Модель пози всього тіла (33 точки) для гри «Bieg». Завантажується лише тоді, коли гра її вперше попросить.
+POSE_MODEL_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task"
+POSE_MODEL_PATH = Path(__file__).with_name("pose_landmarker_lite.task")
+# Поза шукається, поки Unity нагадує про неї командою {"pose": true} (гра шле її щосекунди); інакше — лише руки.
+POSE_HOLD_SECONDS = 3.0
+POSE_COLOR = (40, 200, 240)
 CONFIG_PATH = Path(__file__).with_name("cameras.json")
 # Двоє гравців по дві руки; руки в пакеті йдуть у порядку: гравець 1 ліва, права, гравець 2 ліва, права.
 PLAYERS = 2
@@ -79,11 +85,24 @@ SHARED_MARGIN = 0.08
 
 
 # Завантажує модель при першому запуску.
-def ensure_model():
-    if not MODEL_PATH.exists():
-        print(f"Downloading {MODEL_URL}")
-        urllib.request.urlretrieve(MODEL_URL, MODEL_PATH)
-    return str(MODEL_PATH)
+def ensure_model(url=MODEL_URL, path=MODEL_PATH):
+    if not path.exists():
+        print(f"Downloading {url}", flush=True)
+        urllib.request.urlretrieve(url, path)
+    return str(path)
+
+
+# До якого моменту (time.monotonic) шукати позу тіла: продовжується командами від гри.
+class PoseRequest:
+    def __init__(self):
+        self.until = 0.0
+
+    def extend(self):
+        self.until = time.monotonic() + POSE_HOLD_SECONDS
+
+    @property
+    def active(self):
+        return time.monotonic() < self.until
 
 
 # Серійні номери підключених RealSense, що мають кольоровий сенсор.
@@ -408,8 +427,9 @@ class Cameras:
         self.close_p2()
 
 
-# Потік команд від Unity: {"scan": true} — пошук камер, {"p1": n, "p2": m} — вибір камер, {"quit": true} — вихід.
-def listen_for_commands(sock, cameras, stop_event):
+# Потік команд від Unity: {"scan": true} — пошук камер, {"p1": n, "p2": m} — вибір камер, {"quit": true} — вихід,
+# {"pose": true} — шукати позу всього тіла ще кілька секунд.
+def listen_for_commands(sock, cameras, stop_event, pose_request):
     while not stop_event.is_set():
         try:
             data, _ = sock.recvfrom(4096)
@@ -421,6 +441,8 @@ def listen_for_commands(sock, cameras, stop_event):
         if command.get("quit"):
             stop_event.set()
             return
+        if command.get("pose"):
+            pose_request.extend()
         if command.get("scan"):
             cameras.scan()
         if "p1" in command or "p2" in command:
@@ -562,7 +584,8 @@ def hand_depth(lms, depth):
 
 # JSON-пакет для Unity: для кожного з чотирьох слотів — гравець, сторона, чи є рука, точки x, y, z (0..1)
 # і depth — справжня відстань до руки в метрах з RealSense (0, якщо глибини немає).
-def build_packet(slots, depths, timestamp_ms, cameras):
+# pose — 33 точки тіла (x, y, z, видимість), якщо гра просила позу й людину видно.
+def build_packet(slots, depths, timestamp_ms, cameras, pose=None):
     hands = []
     for i, lms in enumerate(slots):
         points = []
@@ -576,7 +599,23 @@ def build_packet(slots, depths, timestamp_ms, cameras):
             "points": points,
             "depth": round(depths[i], 3),
         })
-    return {"t": timestamp_ms, "hands": hands, "cameras": cameras}
+    points = []
+    if pose is not None:
+        for lm in pose:
+            points.extend((round(lm.x, 4), round(lm.y, 4), round(lm.z, 4), round(lm.visibility or 0.0, 3)))
+    return {"t": timestamp_ms, "hands": hands, "cameras": cameras,
+            "pose": {"present": pose is not None, "points": points}}
+
+
+# Скелет тіла на мініатюрі, щоб гравець бачив, що його розпізнано.
+def draw_pose(frame, pose):
+    h, w = frame.shape[:2]
+    pts = [(int(lm.x * w), int(lm.y * h)) for lm in pose]
+    for c in vision.PoseLandmarksConnections.POSE_LANDMARKS:
+        if c.start >= 11 and c.end >= 11:
+            cv2.line(frame, pts[c.start], pts[c.end], POSE_COLOR, 3)
+    for p in pts[11:]:
+        cv2.circle(frame, p, 4, (255, 255, 255), -1)
 
 
 # Малювання рук на мініатюрах і у вікні попереднього перегляду.
@@ -698,7 +737,9 @@ def main():
     control.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     control.bind((args.host, args.port + 4))
     stop_event = threading.Event()
-    threading.Thread(target=listen_for_commands, args=(control, cameras, stop_event), daemon=True).start()
+    pose_request = PoseRequest()
+    pose_landmarker = None
+    threading.Thread(target=listen_for_commands, args=(control, cameras, stop_event, pose_request), daemon=True).start()
     threading.Thread(target=cameras.scan, daemon=True).start()
 
     frame_index = 0
@@ -747,7 +788,21 @@ def main():
                 missed_frames = 0
                 timestamp_ms = max(last_ts + 1, int((time.monotonic() - start) * 1000))
                 last_ts = timestamp_ms
-                first_result = first_landmarker.detect(to_image(first))
+                first_image = to_image(first)
+                first_result = first_landmarker.detect(first_image)
+
+                # Поза тіла (одна людина, камера гравця 1) — лише поки її просить гра.
+                pose = None
+                if pose_request.active:
+                    if pose_landmarker is None:
+                        pose_landmarker = vision.PoseLandmarker.create_from_options(vision.PoseLandmarkerOptions(
+                            base_options=BaseOptions(model_asset_path=ensure_model(POSE_MODEL_URL, POSE_MODEL_PATH)),
+                            running_mode=vision.RunningMode.IMAGE,
+                            num_poses=1,
+                        ))
+                    pose_result = pose_landmarker.detect(first_image)
+                    if pose_result.pose_landmarks:
+                        pose = pose_result.pose_landmarks[0]
 
                 second, second_depth = read(cameras.p2_cap) if cameras.p2_cap is not None else (None, None)
                 # Немає другої камери — руки ділимо за половинами першого кадру.
@@ -761,12 +816,14 @@ def main():
                     depths = [hand_depth(lms, first_depth if i // HANDS_PER_PLAYER == 0 else second_depth)
                               for i, lms in enumerate(slots)]
 
-                packet = build_packet(slots, depths, timestamp_ms, cameras.state())
+                packet = build_packet(slots, depths, timestamp_ms, cameras.state(), pose)
                 try:
                     sock.sendto(json.dumps(packet).encode(), target)
                 except OSError:
                     pass
 
+                if pose is not None:
+                    draw_pose(first, pose)
                 if second is None:
                     draw_hands(first, slots, depths, (0, 1))
                     draw_divider(first)
@@ -789,6 +846,9 @@ def main():
                         break
         except KeyboardInterrupt:
             pass
+        finally:
+            if pose_landmarker is not None:
+                pose_landmarker.close()
     control.close()
     cameras.release()
     cv2.destroyAllWindows()

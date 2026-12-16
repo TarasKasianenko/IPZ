@@ -15,6 +15,15 @@ namespace IPZ.Tracking
         public long t;
         public HandData[] hands;
         public CameraState cameras;
+        public PoseData pose;
+    }
+
+    [Serializable]
+    // Поза всього тіла (MediaPipe Pose): 33 точки як плаский масив x, y, z, видимість. Є лише тоді, коли гра її попросила.
+    class PoseData
+    {
+        public bool present;
+        public float[] points;
     }
 
     [Serializable]
@@ -48,6 +57,7 @@ namespace IPZ.Tracking
         public const int PlayerCount = 2;
         public const int HandsPerPlayer = 2;
         public const int HandCount = PlayerCount * HandsPerPlayer;
+        public const int PoseLandmarkCount = 33;
 
         // Порт, на який трекер шле дані рук.
         [SerializeField] int port = 5052;
@@ -99,6 +109,39 @@ namespace IPZ.Tracking
                 return true;
             }
         }
+
+        // Копіює 33 точки тіла в result: x, y (0..1, y вгору), z і видимість точки (0..1) у w.
+        // false — тіла не видно, дані застарілі або поза не запитувалася (див. RequestPose).
+        public bool TryGetPose(Vector4[] result)
+        {
+            if (result == null || result.Length < PoseLandmarkCount)
+                throw new ArgumentException($"result must hold {PoseLandmarkCount} points");
+
+            lock (sync)
+            {
+                if (!IsReceivingUnlocked())
+                    return false;
+                var pose = latest.pose;
+                if (pose == null || !pose.present || pose.points == null || pose.points.Length < PoseLandmarkCount * 4)
+                    return false;
+                for (int i = 0; i < PoseLandmarkCount; i++)
+                    result[i] = new Vector4(pose.points[i * 4], 1f - pose.points[i * 4 + 1], pose.points[i * 4 + 2], pose.points[i * 4 + 3]);
+                return true;
+            }
+        }
+
+        // Чи видно зараз людину (для перевірки активності в режимі кіоску).
+        public bool HasPose
+        {
+            get
+            {
+                lock (sync)
+                    return IsReceivingUnlocked() && latest.pose != null && latest.pose.present;
+            }
+        }
+
+        // Просить трекер шукати позу тіла ще кілька секунд; гра, якій потрібна поза, викликає це щосекунди.
+        public void RequestPose() => SendCommand("{\"pose\":true}");
 
         // Відстань від камери до руки в метрах (RealSense). false — руки не видно, дані застарілі або камера без глибини.
         public bool TryGetDepth(int hand, out float metres)

@@ -2,6 +2,7 @@ using System.IO;
 using IPZ.AirHockey;
 using IPZ.Lobby;
 using IPZ.Maze;
+using IPZ.Runner;
 using IPZ.Slingshot;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -16,7 +17,7 @@ namespace IPZ.Style
     public static class GeneratedScenes
     {
         // Поточна версія генераторів і файл (у Library, не в git), де записано, яку версію вже зібрано на цій машині.
-        const int Version = 10;
+        const int Version = 11;
         const string StampPath = "Library/IPZGeneratedScenes.txt";
 
         // Статичний конструктор виконується при завантаженні редактора; у batchmode перебудову запускають явно.
@@ -49,6 +50,7 @@ namespace IPZ.Style
             GameSceneBuilder.Build();
             MazeSceneBuilder.Build();
             SlingshotSceneBuilder.Build();
+            RunnerSceneBuilder.Build();
             LobbySceneBuilder.Build();
             File.WriteAllText(StampPath, Version.ToString());
             if (!string.IsNullOrEmpty(active) && active != "Assets/Lobby/Lobby.unity" && File.Exists(active))

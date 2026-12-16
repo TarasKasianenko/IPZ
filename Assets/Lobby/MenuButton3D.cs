@@ -7,7 +7,7 @@ namespace IPZ.Lobby
     {
         Play, Players, HowToPlay, HandCheck, Sound, Fullscreen, About, Quit, Back,
         Cameras, CameraP1Prev, CameraP1Next, CameraP2Prev, CameraP2Next, CameraScan, PlayMaze,
-        PlaySlingshot,
+        PlaySlingshot, PlayRunner,
     }
 
     /// Об'ємна кнопка меню одного кольору із заокругленими краями.
