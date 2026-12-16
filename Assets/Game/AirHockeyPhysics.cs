@@ -26,12 +26,24 @@ namespace IPZ.AirHockey
         const float MalletResponse = 25f;
         const float SoundMinSpeed = 0.5f;
 
+        // Захист від застрягання: шайба, що кілька секунд майже не рухається в куті, отримує поштовх до центру стола.
+        // Поки шайба вилітає, битки її не зачіпають, інакше битка, що притискає шайбу в кут, одразу поверне її назад.
+        const float StuckSeconds = 3f;
+        const float StuckCornerZone = 0.6f;
+        const float StuckMoveTolerance = 0.25f;
+        const float UnstickSpeed = 9f;
+        const float UnstickSpreadDegrees = 15f;
+        const float UnstickGhostSeconds = 0.25f;
+
         // Поточний стан: положення й швидкість шайби, положення биток обох гравців.
         public Vector2 PuckPosition { get; private set; }
         public Vector2 PuckVelocity { get; private set; }
         public readonly Vector2[] MalletPositions = new Vector2[2];
 
         readonly Vector2[] malletVelocities = new Vector2[2];
+        Vector2 stuckAnchor;
+        float stuckTime;
+        float ghostTime;
 
         /// Raised with the impact speed.
         // Події для звуків ударів (гра підписується на них і програє звук).
@@ -52,6 +64,9 @@ namespace IPZ.AirHockey
         {
             PuckPosition = position;
             PuckVelocity = Vector2.zero;
+            stuckAnchor = position;
+            stuckTime = 0f;
+            ghostTime = 0f;
         }
 
         /// Keeps the whole mallet on its owner's half.
@@ -81,13 +96,52 @@ namespace IPZ.AirHockey
 
                 PuckVelocity *= Mathf.Exp(-Friction * dt);
                 PuckPosition += PuckVelocity * dt;
-                CollideMallet(0);
-                CollideMallet(1);
+                if (ghostTime > 0f)
+                {
+                    ghostTime -= dt;
+                }
+                else
+                {
+                    CollideMallet(0);
+                    CollideMallet(1);
+                }
                 int scorer = CollideTable();
                 if (scorer >= 0)
                     return scorer;
             }
+            if (simulatePuck)
+                UpdateStuck(deltaTime);
             return -1;
+        }
+
+        // Скільки шайба простояла в куті; рух далі за допуск або вихід із кута скидає лічильник.
+        void UpdateStuck(float deltaTime)
+        {
+            var p = PuckPosition;
+            bool inCorner = Mathf.Abs(p.x) > HalfLength - PuckRadius - StuckCornerZone
+                && Mathf.Abs(p.y) > HalfWidth - PuckRadius - StuckCornerZone;
+            if (!inCorner || (p - stuckAnchor).sqrMagnitude > StuckMoveTolerance * StuckMoveTolerance)
+            {
+                stuckAnchor = p;
+                stuckTime = 0f;
+                return;
+            }
+
+            stuckTime += deltaTime;
+            if (stuckTime >= StuckSeconds)
+                Unstick();
+        }
+
+        // Різкий поштовх із кута в бік центру стола з невеликим випадковим розкидом.
+        void Unstick()
+        {
+            float spread = UnityEngine.Random.Range(-UnstickSpreadDegrees, UnstickSpreadDegrees);
+            Vector2 direction = Quaternion.Euler(0f, 0f, spread) * (-PuckPosition.normalized);
+            SetVelocity(direction * UnstickSpeed);
+            WallHit?.Invoke(UnstickSpeed);
+            ghostTime = UnstickGhostSeconds;
+            stuckAnchor = PuckPosition;
+            stuckTime = 0f;
         }
 
         // Битка плавно наздоганяє руку, але не швидше за MaxMalletSpeed; її швидкість потрібна для сили удару.
