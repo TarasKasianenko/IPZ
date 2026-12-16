@@ -227,8 +227,10 @@ namespace IPZ.Slingshot
                 ? new[] { new PlayerHand(1, 0, 3, 2) }
                 : new[] { new PlayerHand(1, 0), new PlayerHand(3, 2) };
 
+            // Рогатка гравця 2 розвернута до нього, інакше кінчики рогів (зсунуті до стрільця) опиняються з боку суперника.
             for (int p = 0; p < 2; p++)
-                pouchRests[p].parent.position = new Vector3(0f, 0f, p == 0 ? -SlingZ : SlingZ);
+                pouchRests[p].parent.SetPositionAndRotation(new Vector3(0f, 0f, p == 0 ? -SlingZ : SlingZ),
+                    Quaternion.Euler(0f, p == 0 ? 0f : 180f, 0f));
             var decor = GameObject.Find("Decor");
             if (decor != null)
                 decor.SetActive(false);
