@@ -56,15 +56,11 @@ namespace IPZ.Slingshot
 
         void OnCollisionEnter(Collision collision)
         {
-            if (IsDestroyed || game == null)
+            if (IsDestroyed || game == null || !game.IsShotInFlight)
                 return;
 
-            // Ціль, що впала на землю (або на пагорб), вважається збитою незалежно від сили удару.
-            if (Kind == BodyKind.Target && game.IsGround(collision.collider))
-            {
-                game.Break(this);
+            if (BreakIfOnGround(collision))
                 return;
-            }
 
             if (Kind == BodyKind.Projectile || Time.time < armedAt)
                 return;
@@ -86,6 +82,22 @@ namespace IPZ.Slingshot
                 game.Break(this);
             else
                 ShowDamage();
+        }
+
+        // Ціль, що докотилася до землі поза польотом, зараховується в наступному польоті, коли фортеця прокинеться.
+        void OnCollisionStay(Collision collision)
+        {
+            if (!IsDestroyed && game != null && game.IsShotInFlight)
+                BreakIfOnGround(collision);
+        }
+
+        // Ціль, що впала на землю (або на пагорб), вважається збитою незалежно від сили удару.
+        bool BreakIfOnGround(Collision collision)
+        {
+            if (Kind != BodyKind.Target || !game.IsGround(collision.collider))
+                return false;
+            game.Break(this);
+            return true;
         }
 
         /// Пошкоджене тіло темніє, щоб гравці бачили, що ще один удар його доб'є.

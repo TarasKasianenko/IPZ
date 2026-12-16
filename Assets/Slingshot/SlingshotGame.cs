@@ -32,6 +32,8 @@ namespace IPZ.Slingshot
         const float FortZ = 11f;
         const float KillY = -6f;
         const float KillRange = 26f;
+        // Ціль — куля, і без опору обертанню вона скочується з дошки від найменшого осідання фортеці.
+        const float TargetAngularDamping = 4f;
 
         enum State { Waiting, TurnIntro, Aiming, Flying, Paused, Finished }
 
@@ -49,6 +51,7 @@ namespace IPZ.Slingshot
             public float Friction;
             public float Damage;        // множник пошкоджень
             public float Speed;         // множник швидкості пострілу (важкі летять повільніше)
+            public float Rolling;       // опір кочення (angularDamping); 0 — стандартний Unity. Куля в PhysX без нього котиться без кінця
         }
 
         static readonly ShapeInfo[] Shapes =
@@ -57,7 +60,7 @@ namespace IPZ.Slingshot
             new ShapeInfo { Kind = ShapeKind.Cube, Name = "Kostka", Description = "ciężka, nie toczy się", Mass = 3f, Bounce = 0.05f, Friction = 0.9f, Damage = 1.1f, Speed = 0.95f },
             new ShapeInfo { Kind = ShapeKind.Triangle, Name = "Trójkąt", Description = "lekki i ostry, mocno tnie", Mass = 1.4f, Bounce = 0.1f, Friction = 0.6f, Damage = 1.7f, Speed = 1.05f },
             new ShapeInfo { Kind = ShapeKind.Star, Name = "Gwiazda", Description = "sprężysta, odbija się", Mass = 1.8f, Bounce = 0.65f, Friction = 0.3f, Damage = 1.15f, Speed = 1f },
-            new ShapeInfo { Kind = ShapeKind.Wheel, Name = "Koło", Description = "bardzo ciężkie, wolniejsze", Mass = 5f, Bounce = 0.15f, Friction = 0.5f, Damage = 1.2f, Speed = 0.85f },
+            new ShapeInfo { Kind = ShapeKind.Wheel, Name = "Koło", Description = "bardzo ciężkie, wolniejsze", Mass = 5f, Bounce = 0.15f, Friction = 0.5f, Damage = 1.2f, Speed = 0.85f, Rolling = 5f },
         };
 
         [Header("Scene")]
@@ -592,6 +595,7 @@ namespace IPZ.Slingshot
             var collider = go.AddComponent<SphereCollider>();
             collider.radius = FortPiece.TargetDiameter * 0.5f;
             var rb = SetUpBody(go, 0.6f, false);
+            rb.angularDamping = TargetAngularDamping;
             var visual = targetMesh != null
                 ? MeshVisual(go.transform, targetMesh, targetMaterials[owner])
                 : Visual(go.transform, PrimitiveType.Sphere, targetMaterials[owner]);
@@ -680,6 +684,8 @@ namespace IPZ.Slingshot
                 c.sharedMaterial = surface;
 
             var rb = SetUpBody(go, info.Mass, true);
+            if (info.Rolling > 0f)
+                rb.angularDamping = info.Rolling;
             rb.isKinematic = true;
             projectile = go.AddComponent<SlingshotBody>();
             projectile.Init(this, BodyKind.Projectile, current, 1f, info.Damage, 0f);
@@ -1104,6 +1110,9 @@ namespace IPZ.Slingshot
         // ---------- Події від фізичних тіл ----------
 
         public bool IsGround(Collider collider) => groundColliders.Contains(collider);
+
+        /// Фортеці пошкоджуються лише під час польоту снаряда, а не від осідання між пострілами.
+        public bool IsShotInFlight => state == State.Flying;
 
         /// Звук удару (не частіше ніж раз на 60 мс, щоб не було «тріску» при обвалі вежі).
         public void OnHit(SlingshotBody body, float damage)
